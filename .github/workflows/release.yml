@@ -65,7 +65,7 @@ jobs:
           fi
       # Signed build provenance: verify a downloaded binary with
       #   gh attestation verify artisan-comp-<target> --repo <this repo>
-      - uses: actions/attest-build-provenance@v3
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: artisan-comp-${{ matrix.target }}
       - uses: softprops/action-gh-release@v3
