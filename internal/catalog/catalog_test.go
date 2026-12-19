@@ -74,6 +74,9 @@ func TestBuild(t *testing.T) {
 		{"config:publish", console.KindArgument, "name", []string{"app", "broadcasting"}},
 		{"completion", console.KindArgument, "shell", []string{"bash", "fish", "zsh"}},
 		{"make:model", console.KindOption, "path", nil},
+		{"backup:run", console.KindOption, "only-to-disk", []string{"local", "s3"}},
+		{"queue:work", console.KindOption, "default-queue", []string{"default", "jobs"}},
+		{"migrate", console.KindOption, "schema-path", nil},
 		{"app:sync", console.KindOption, "class", nil},
 	}
 	for _, tc := range tests {

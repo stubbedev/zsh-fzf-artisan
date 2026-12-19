@@ -73,9 +73,26 @@ const (
 	cmdAuthResets   = "auth:clear-resets"
 	cmdQueueMonitor = "queue:monitor"
 	cmdCompletion   = "completion"
+
+	wordSeparator = "-"
 )
 
 func For(command string, ref console.Ref) (Set, bool) {
+	if s, ok := forName(command, ref); ok {
+		return s, true
+	}
+	if _, last, ok := strings.CutLast(ref.Name, wordSeparator); ok && suffixNouns[last] {
+		return forName(command, console.Ref{Kind: ref.Kind, Name: last})
+	}
+	return 0, false
+}
+
+var suffixNouns = map[string]bool{
+	"disk": true, "guard": true, "store": true, "queue": true, "queues": true, "connection": true,
+	"database": true, "table": true, "model": true, "seeder": true,
+}
+
+func forName(command string, ref console.Ref) (Set, bool) {
 	option := ref.Kind == console.KindOption
 	switch ref.Name {
 	case "model":
