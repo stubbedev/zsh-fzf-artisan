@@ -96,6 +96,6 @@ jobs:
       - name: Static definitions match artisan list
         env:
           ARTISAN_PARITY_APP: ${{ github.workspace }}/app
-        run: go test -count=1 -run TestStaticDefinitionsMatchArtisanList -v ./internal/discover
+        run: go test -count=1 -run TestParityWithArtisanList -v ./internal/discover
       - name: Completions against a real app
         run: tests/smoke.sh bin/artisan-comp app

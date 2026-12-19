@@ -26,7 +26,7 @@ func withoutGlobals(options []console.Option) []console.Option {
 	return slices.DeleteFunc(slices.Clone(options), func(o console.Option) bool { return slices.Contains(globalOptions, o.Name) })
 }
 
-func TestStaticDefinitionsMatchArtisanList(t *testing.T) {
+func TestParityWithArtisanList(t *testing.T) {
 	t.Parallel()
 
 	dir, ok := os.LookupEnv(parityAppEnv)
