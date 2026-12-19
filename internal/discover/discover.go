@@ -49,7 +49,7 @@ const (
 )
 
 var (
-	commandMarkers = [][]byte{[]byte("signature"), []byte("$name"), []byte("AsCommand"), []byte("setName"), []byte("defaultName")}
+	commandMarkers = [][]byte{[]byte("signature"), []byte("Signature"), []byte("$name"), []byte("AsCommand"), []byte("setName"), []byte("defaultName")}
 	commandNeedle  = []byte("Command")
 	bases          = []string{laravelCommand, symfonyCommand}
 )
@@ -68,11 +68,12 @@ type Inputs struct {
 type discoverer struct {
 	in     Inputs
 	seen   map[string]bool
+	traits traitCache
 	result Result
 }
 
 func Discover(in Inputs) (Result, error) {
-	d := &discoverer{in: in, seen: map[string]bool{}, result: Result{Sources: map[string][]extract.Source{}}}
+	d := &discoverer{in: in, seen: map[string]bool{}, traits: traitCache{}, result: Result{Sources: map[string][]extract.Source{}}}
 	app := d.appPaths()
 	paths := slices.Clone(app)
 	for _, p := range in.Packages {
@@ -292,40 +293,45 @@ type level struct {
 	class phpsrc.ClassLike
 }
 
-func (d *discoverer) lineage(f *phpsrc.File, c phpsrc.ClassLike) ([]level, bool) {
+func (d *discoverer) lineage(f *phpsrc.File, c phpsrc.ClassLike) ([]level, int, bool) {
 	levels := []level{{f, c}}
+	own := 0
 	for range maxLineage {
 		parent := levels[len(levels)-1].class.Extends
 		if parent == "" {
-			return levels, false
+			break
 		}
-		if slices.ContainsFunc(bases, func(b string) bool { return strings.EqualFold(b, parent) }) {
-			return levels, true
+		if own == 0 && slices.ContainsFunc(bases, func(b string) bool { return strings.EqualFold(b, parent) }) {
+			own = len(levels)
 		}
 		pf, pc, ok := d.in.Library.Class(parent)
 		if !ok {
-			return levels, false
+			break
 		}
 		levels = append(levels, level{pf, pc})
 	}
-	return levels, false
+	if own == 0 {
+		return levels, len(levels), false
+	}
+	return levels, own, true
 }
 
 func (d *discoverer) classCommand(f *phpsrc.File, c phpsrc.ClassLike) (console.Command, []extract.Source, bool) {
-	levels, based := d.lineage(f, c)
+	levels, own, based := d.lineage(f, c)
 	def := definition{}
-	for _, l := range levels {
+	for _, l := range levels[:own] {
 		def.read(l.file, l.class)
 	}
 	if !based && !def.named() {
 		return console.Command{}, nil, false
 	}
+	evaluate(d.in.Library, d.traits, levels, own, &def)
 	cmd, ok := def.command()
 	if !ok {
 		return console.Command{}, nil, false
 	}
-	sources := make([]extract.Source, 0, len(levels))
-	for _, l := range levels {
+	sources := make([]extract.Source, 0, own)
+	for _, l := range levels[:own] {
 		sources = append(sources, extract.Source{Path: l.file.Path})
 	}
 	return cmd, slices.CompactFunc(sources, func(a, b extract.Source) bool { return a.Path == b.Path }), true

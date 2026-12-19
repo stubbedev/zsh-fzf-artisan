@@ -1,6 +1,7 @@
 package discover
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -21,17 +22,13 @@ const (
 	propDefaultName        = "defaultName"
 	propDefaultDescription = "defaultDescription"
 
+	attrSignature   = `Illuminate\Console\Attributes\Signature`
+	attrDescription = `Illuminate\Console\Attributes\Description`
+	attrHidden      = `Illuminate\Console\Attributes\Hidden`
+	attrAliases     = `Illuminate\Console\Attributes\Aliases`
+
 	methodGetArguments = "getArguments"
 	methodGetOptions   = "getOptions"
-	methodConfigure    = "configure"
-	methodConstruct    = "__construct"
-
-	callSetName        = "setname"
-	callSetDescription = "setdescription"
-	callSetHidden      = "sethidden"
-	callSetAliases     = "setaliases"
-	callAddArgument    = "addargument"
-	callAddOption      = "addoption"
 
 	classInputArgument = "InputArgument"
 	classInputOption   = "InputOption"
@@ -43,15 +40,24 @@ const (
 	optValueOptional = 4
 	optIsArray       = 8
 	optNegatable     = 16
+	optHidden        = 64
 
 	negationPrefix = "no-"
+	negationText   = `Negate the "--%s" option`
 	aliasSeparator = "|"
 	trueText       = "true"
+
+	fnEnv        = "env"
+	classEnv     = "Env"
+	methodEnvGet = "get"
 )
 
 var modeConstants = map[string]map[string]int{
 	classInputArgument: {"REQUIRED": 1, "OPTIONAL": 2, "IS_ARRAY": 4},
-	classInputOption:   {"VALUE_NONE": 1, "VALUE_REQUIRED": 2, "VALUE_OPTIONAL": 4, "VALUE_IS_ARRAY": 8, "VALUE_NEGATABLE": 16},
+	classInputOption: {
+		"VALUE_NONE": 1, "VALUE_REQUIRED": 2, "VALUE_OPTIONAL": 4, "VALUE_IS_ARRAY": 8, "VALUE_NEGATABLE": 16,
+		"DEPRECATED": 32, "HIDDEN": 64,
+	},
 }
 
 type field[T any] struct {
@@ -76,6 +82,7 @@ type definition struct {
 	options     field[[]console.Option]
 	added       []console.Argument
 	addedOpts   []console.Option
+	defaults    map[string]string
 }
 
 func (d *definition) named() bool {
@@ -90,6 +97,19 @@ func (d *definition) read(f *phpsrc.File, c phpsrc.ClassLike) {
 		d.aliases.offer(stringList(f, f.Arg(args, 2, propAliases)))
 		d.hidden.offer(boolValue(f, f.Arg(args, 3, propHidden)))
 	}
+	if attr, ok := f.Attribute(c.Attrs, attrSignature); ok {
+		d.signature.offer(f.String(f.Arg(attr.Args(), 0, propSignature)))
+		d.aliases.offer(stringList(f, f.Arg(attr.Args(), 1, propAliases)))
+	}
+	if attr, ok := f.Attribute(c.Attrs, attrDescription); ok {
+		d.description.offer(f.String(f.Arg(attr.Args(), 0, propDescription)))
+	}
+	if _, ok := f.Attribute(c.Attrs, attrHidden); ok {
+		d.hidden.offer(true, true)
+	}
+	if attr, ok := f.Attribute(c.Attrs, attrAliases); ok {
+		d.aliases.offer(stringList(f, f.Arg(attr.Args(), 0, propAliases)))
+	}
 	d.signature.offer(stringProperty(f, c, propSignature))
 	d.name.offer(stringProperty(f, c, propName))
 	d.name.offer(stringProperty(f, c, propDefaultName))
@@ -100,17 +120,6 @@ func (d *definition) read(f *phpsrc.File, c phpsrc.ClassLike) {
 	}
 	if e, ok := f.Property(c, propAliases); ok {
 		d.aliases.offer(stringList(f, e))
-	}
-	if m, ok := f.Method(c, methodGetArguments); ok {
-		d.arguments.offer(arrayArguments(f, m), true)
-	}
-	if m, ok := f.Method(c, methodGetOptions); ok {
-		d.options.offer(arrayOptions(f, m), true)
-	}
-	for _, name := range []string{methodConfigure, methodConstruct} {
-		if m, ok := f.Method(c, name); ok {
-			d.fluent(f, m)
-		}
 	}
 }
 
@@ -150,127 +159,97 @@ func stringList(f *phpsrc.File, e ast.Expr) ([]string, bool) {
 	return out, true
 }
 
-func (d *definition) fluent(f *phpsrc.File, m ast.Method) {
-	ast.Walk(m.Body().Node(), func(n ast.Node) bool {
-		switch n.Kind() {
-		case ast.KindMethodCall:
-			call := ast.Narrow[ast.MethodCall](n)
-			args := call.Args()
-			switch strings.ToLower(f.Identifier(call.Name())) {
-			case callSetName:
-				d.name.offer(f.String(f.Arg(args, 0, propName)))
-			case callSetDescription:
-				d.description.offer(f.String(f.Arg(args, 0, propDescription)))
-			case callSetHidden:
-				hidden := f.Arg(args, 0, propHidden)
-				if hidden.IsNil() {
-					d.hidden.offer(true, true)
-				} else {
-					d.hidden.offer(boolValue(f, hidden))
-				}
-			case callSetAliases:
-				d.aliases.offer(stringList(f, f.Arg(args, 0, propAliases)))
-			case callAddArgument:
-				if a, ok := argumentFrom(f, callParams(f, args)); ok {
-					d.added = append(d.added, a)
-				}
-			case callAddOption:
-				if o, ok := optionFrom(f, callParams(f, args)); ok {
-					d.addedOpts = append(d.addedOpts, o...)
-				}
-			}
-		case ast.KindNew:
-			n := ast.Narrow[ast.New](n)
-			switch phpsrc.ShortName(f.Class(n.Class())) {
-			case classInputArgument:
-				if a, ok := argumentFrom(f, callParams(f, n.Args())); ok {
-					d.added = append(d.added, a)
-				}
-			case classInputOption:
-				if o, ok := optionFrom(f, callParams(f, n.Args())); ok {
-					d.addedOpts = append(d.addedOpts, o...)
-				}
-			}
-			return false
-		}
-		return true
-	})
+type value struct {
+	f *phpsrc.File
+	e ast.Expr
 }
 
-func mode(f *phpsrc.File, e ast.Expr) (int, bool) {
+type params interface {
+	at(position int, name string) value
+	text(v value) (string, bool)
+}
+
+func mode(v value) (int, bool) {
+	f, e := v.f, v.e
 	if e.IsNil() {
 		return 0, false
 	}
 	switch e.Kind() {
 	case ast.KindLiteral:
-		v, err := strconv.Atoi(f.Text(e.Node()))
-		return v, err == nil
+		n, err := strconv.Atoi(f.Text(e.Node()))
+		return n, err == nil
 	case ast.KindClassConstFetch:
 		fetch := ast.Narrow[ast.ClassConstFetch](e)
-		v, ok := modeConstants[phpsrc.ShortName(f.Class(fetch.Class()))][f.Identifier(fetch.Name())]
-		return v, ok
+		n, ok := modeConstants[phpsrc.ShortName(f.Class(fetch.Class()))][f.Identifier(fetch.Name())]
+		return n, ok
 	case ast.KindBinary:
 		b := ast.Narrow[ast.Binary](e)
-		l, lok := mode(f, b.Left())
-		r, rok := mode(f, b.Right())
+		l, lok := mode(value{f, b.Left()})
+		r, rok := mode(value{f, b.Right()})
 		return l | r, lok && rok
 	}
 	return 0, false
 }
 
-func defaultText(f *phpsrc.File, e ast.Expr) string {
-	if s, ok := f.Scalar(e); ok {
+func defaultText(v value) string {
+	if s, ok := v.f.Scalar(v.e); ok {
 		return console.Clean(s)
 	}
-	if v, ok := boolValue(f, e); ok && v {
+	if b, ok := boolValue(v.f, v.e); ok && b {
 		return trueText
+	}
+	if fallback, ok := envDefault(v); ok {
+		return defaultText(fallback)
 	}
 	return ""
 }
 
-type params func(position int, name string) ast.Expr
-
-func callParams(f *phpsrc.File, args ast.ArgList) params {
-	return func(position int, name string) ast.Expr { return f.Arg(args, position, name) }
-}
-
-func arrayParams(arr ast.Array) params {
-	return func(position int, _ string) ast.Expr {
-		items := arr.Items()
-		if position >= items.Len() || !items.At(position).Key().IsNil() {
-			return ast.Expr{}
+func envDefault(v value) (value, bool) {
+	switch v.e.Kind() {
+	case ast.KindCall:
+		call := ast.Narrow[ast.Call](v.e)
+		if v.f.Function(call) == fnEnv {
+			return value{v.f, v.f.Arg(call.Args(), 1, "default")}, true
 		}
-		return items.At(position).Value()
+	case ast.KindStaticCall:
+		call := ast.Narrow[ast.StaticCall](v.e)
+		if phpsrc.ShortName(v.f.Class(call.Class())) == classEnv && strings.EqualFold(v.f.Identifier(call.Name()), methodEnvGet) {
+			return value{v.f, v.f.Arg(call.Args(), 1, "default")}, true
+		}
 	}
+	return value{}, false
 }
 
-func argumentFrom(f *phpsrc.File, at params) (console.Argument, bool) {
-	name, ok := f.String(at(0, propName))
+func argumentFrom(p params) (console.Argument, bool) {
+	name, ok := p.text(p.at(0, propName))
 	if !ok || name == "" {
 		return console.Argument{}, false
 	}
-	m, _ := mode(f, at(1, "mode"))
-	desc, _ := f.String(at(2, propDescription))
+	m, _ := mode(p.at(1, "mode"))
+	desc, _ := p.text(p.at(2, propDescription))
 	return console.Argument{Name: name, Required: m&argRequired != 0, Array: m&argIsArray != 0, Description: console.Clean(desc)}, true
 }
 
-func optionFrom(f *phpsrc.File, at params) ([]console.Option, bool) {
-	name, ok := f.String(at(0, propName))
+func optionFrom(p params) ([]console.Option, bool) {
+	name, ok := p.text(p.at(0, propName))
 	name = strings.TrimPrefix(name, console.OptionPrefix)
 	if !ok || name == "" {
 		return nil, false
 	}
 	var shortcuts []string
-	shortcut := at(1, "shortcut")
-	if s, ok := f.String(shortcut); ok {
+	shortcut := p.at(1, "shortcut")
+	if s, ok := p.text(shortcut); ok {
 		shortcuts = console.SplitShortcuts(s)
-	} else if list, ok := stringList(f, shortcut); ok {
+	} else if list, ok := stringList(shortcut.f, shortcut.e); ok {
 		for _, s := range list {
 			shortcuts = append(shortcuts, console.SplitShortcuts(s)...)
 		}
 	}
-	m, _ := mode(f, at(2, "mode"))
-	desc, _ := f.String(at(3, propDescription))
+	m, _ := mode(p.at(2, "mode"))
+	if m&optHidden != 0 {
+		return nil, true
+	}
+	desc, _ := p.text(p.at(3, propDescription))
 	o := console.Option{
 		Name:          name,
 		Shortcuts:     shortcuts,
@@ -278,65 +257,13 @@ func optionFrom(f *phpsrc.File, at params) ([]console.Option, bool) {
 		AcceptValue:   m&(optValueRequired|optValueOptional) != 0,
 		ValueRequired: m&optValueRequired != 0,
 		Multiple:      m&optIsArray != 0,
-		Default:       defaultText(f, at(4, "default")),
+		Default:       defaultText(p.at(4, "default")),
 	}
 	out := []console.Option{o}
 	if m&optNegatable != 0 {
-		out = append(out, console.Option{Name: negationPrefix + name, Description: "Negate the \"--" + name + "\" option"})
+		out = append(out, console.Option{Name: negationPrefix + name, Description: fmt.Sprintf(negationText, name)})
 	}
 	return out, true
-}
-
-func arrayArguments(f *phpsrc.File, m ast.Method) []console.Argument {
-	var out []console.Argument
-	for _, ret := range phpsrc.Returns(m.Body().Node()) {
-		arr, ok := ast.As[ast.Array](ret)
-		if !ok {
-			continue
-		}
-		for _, it := range arr.Items().All() {
-			if a, ok := argumentFromItem(f, it.Value()); ok {
-				out = append(out, a)
-			}
-		}
-	}
-	return out
-}
-
-func arrayOptions(f *phpsrc.File, m ast.Method) []console.Option {
-	var out []console.Option
-	for _, ret := range phpsrc.Returns(m.Body().Node()) {
-		arr, ok := ast.As[ast.Array](ret)
-		if !ok {
-			continue
-		}
-		for _, it := range arr.Items().All() {
-			if o, ok := optionFromItem(f, it.Value()); ok {
-				out = append(out, o...)
-			}
-		}
-	}
-	return out
-}
-
-func argumentFromItem(f *phpsrc.File, e ast.Expr) (console.Argument, bool) {
-	switch e.Kind() {
-	case ast.KindNew:
-		return argumentFrom(f, callParams(f, ast.Narrow[ast.New](e).Args()))
-	case ast.KindArray:
-		return argumentFrom(f, arrayParams(ast.Narrow[ast.Array](e)))
-	}
-	return console.Argument{}, false
-}
-
-func optionFromItem(f *phpsrc.File, e ast.Expr) ([]console.Option, bool) {
-	switch e.Kind() {
-	case ast.KindNew:
-		return optionFrom(f, callParams(f, ast.Narrow[ast.New](e).Args()))
-	case ast.KindArray:
-		return optionFrom(f, arrayParams(ast.Narrow[ast.Array](e)))
-	}
-	return nil, false
 }
 
 func (d *definition) command() (console.Command, bool) {
@@ -373,6 +300,11 @@ func (d *definition) command() (console.Command, bool) {
 	for _, o := range d.addedOpts {
 		if _, exists := cmd.Option(o.Name); !exists {
 			cmd.Options = append(cmd.Options, o)
+		}
+	}
+	for name, def := range d.defaults {
+		if o, ok := cmd.Option(name); ok {
+			o.Default = def
 		}
 	}
 	return cmd, true

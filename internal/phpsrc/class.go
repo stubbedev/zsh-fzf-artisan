@@ -8,12 +8,14 @@ import (
 )
 
 type ClassLike struct {
-	Name     string
-	Extends  string
-	Abstract bool
-	Enum     bool
-	Attrs    ast.Nodes[ast.AttributeGroup]
-	Members  ast.Nodes[ast.Member]
+	Name       string
+	Extends    string
+	Implements []string
+	Traits     []string
+	Abstract   bool
+	Enum       bool
+	Attrs      ast.Nodes[ast.AttributeGroup]
+	Members    ast.Nodes[ast.Member]
 }
 
 func (f *File) ClassLikes() []ClassLike {
@@ -37,18 +39,39 @@ func (f *File) classLike(n ast.Node) (ClassLike, bool) {
 		for _, m := range c.Modifiers().All() {
 			abstract = abstract || m.Token() == token.Abstract
 		}
-		return ClassLike{Name: f.Declared(c.Name()), Extends: f.Resolved(c.Extends()), Abstract: abstract, Attrs: c.Attrs(), Members: c.Members()}, true
+		return ClassLike{
+			Name: f.Declared(c.Name()), Extends: f.Resolved(c.Extends()), Implements: f.names(c.Implements()),
+			Traits: f.traits(c.Members()), Abstract: abstract, Attrs: c.Attrs(), Members: c.Members(),
+		}, true
 	case ast.KindInterfaceDecl:
 		c := ast.Narrow[ast.InterfaceDecl](n)
-		return ClassLike{Name: f.Declared(c.Name()), Abstract: true, Attrs: c.Attrs(), Members: c.Members()}, true
+		return ClassLike{Name: f.Declared(c.Name()), Implements: f.names(c.Extends()), Abstract: true, Attrs: c.Attrs(), Members: c.Members()}, true
 	case ast.KindTraitDecl:
 		c := ast.Narrow[ast.TraitDecl](n)
-		return ClassLike{Name: f.Declared(c.Name()), Abstract: true, Attrs: c.Attrs(), Members: c.Members()}, true
+		return ClassLike{Name: f.Declared(c.Name()), Traits: f.traits(c.Members()), Abstract: true, Attrs: c.Attrs(), Members: c.Members()}, true
 	case ast.KindEnumDecl:
 		c := ast.Narrow[ast.EnumDecl](n)
-		return ClassLike{Name: f.Declared(c.Name()), Enum: true, Attrs: c.Attrs(), Members: c.Members()}, true
+		return ClassLike{Name: f.Declared(c.Name()), Implements: f.names(c.Implements()), Traits: f.traits(c.Members()), Enum: true, Attrs: c.Attrs(), Members: c.Members()}, true
 	}
 	return ClassLike{}, false
+}
+
+func (f *File) names(list ast.Nodes[ast.Name]) []string {
+	out := make([]string, 0, list.Len())
+	for _, n := range list.All() {
+		out = append(out, f.Resolved(n))
+	}
+	return out
+}
+
+func (f *File) traits(members ast.Nodes[ast.Member]) []string {
+	var out []string
+	for _, m := range members.All() {
+		if use, ok := ast.As[ast.TraitUse](m); ok {
+			out = append(out, f.names(use.Traits())...)
+		}
+	}
+	return out
 }
 
 func (f *File) Find(fqn string) (ClassLike, bool) {
@@ -92,13 +115,21 @@ func (f *File) Property(c ClassLike, name string) (ast.Expr, bool) {
 }
 
 func (f *File) Method(c ClassLike, name string) (ast.Method, bool) {
-	for _, m := range c.Members.All() {
-		method, ok := ast.As[ast.Method](m)
-		if ok && strings.EqualFold(f.Text(method.Name().Node()), name) {
-			return method, true
+	index, ok := f.methods[c.Name]
+	if !ok {
+		index = map[string]ast.Method{}
+		for _, m := range c.Members.All() {
+			if method, ok := ast.As[ast.Method](m); ok {
+				index[strings.ToLower(f.Text(method.Name().Node()))] = method
+			}
 		}
+		if f.methods == nil {
+			f.methods = map[string]map[string]ast.Method{}
+		}
+		f.methods[c.Name] = index
 	}
-	return ast.Method{}, false
+	m, ok := index[strings.ToLower(name)]
+	return m, ok
 }
 
 type EnumCase struct {

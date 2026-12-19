@@ -28,10 +28,11 @@ const (
 )
 
 type File struct {
-	Path  string
-	Src   string
-	Tree  *ast.File
-	Names *names.Table
+	Path    string
+	Src     string
+	Tree    *ast.File
+	Names   *names.Table
+	methods map[string]map[string]ast.Method
 }
 
 func Open(path string) (*File, error) {
@@ -148,6 +149,10 @@ func lastSegment(name string) string {
 		return last
 	}
 	return name
+}
+
+func IsRelativeClass(name string) bool {
+	return name == Self || name == Static || name == Parent
 }
 
 func Args(list ast.ArgList) []ast.Arg {

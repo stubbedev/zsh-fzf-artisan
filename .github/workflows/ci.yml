@@ -93,5 +93,9 @@ jobs:
         run: go build -o bin/artisan-comp ./cmd/artisan-comp
       - name: Scaffold a real Laravel app
         run: composer create-project --no-interaction --prefer-dist laravel/laravel app
+      - name: Static definitions match artisan list
+        env:
+          ARTISAN_PARITY_APP: ${{ github.workspace }}/app
+        run: go test -count=1 -run TestStaticDefinitionsMatchArtisanList -v ./internal/discover
       - name: Completions against a real app
         run: tests/smoke.sh bin/artisan-comp app
