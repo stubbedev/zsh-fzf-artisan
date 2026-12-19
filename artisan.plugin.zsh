@@ -307,10 +307,11 @@ function _artisan_complete() {
 
   if _artisan_fzf_available; then
     # Commands preview their full definition (arguments, options, defaults)
-    # from the engine's cache; values preview their description.
+    # from the engine's cache; values preview their description, as do
+    # commands when the binary predates `describe`.
     local preview='echo {2..}'
     if [[ "$prompt" == "Artisan Command" || "$prompt" == "Artisan Namespace" ]]; then
-      preview="${(q)_ARTISAN_COMP_BIN} describe --cwd ${(q)PWD} -- {1}"
+      preview="${(q)_ARTISAN_COMP_BIN} describe --cwd ${(q)PWD} -- {1} 2>/dev/null || $preview"
     fi
     # With multi-select tab must keep its native toggle role; enter accepts.
     local -a flags
