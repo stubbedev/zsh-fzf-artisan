@@ -20,7 +20,7 @@ const (
 
 var (
 	commandFiles = []string{
-		"composer.lock", "vendor/composer/installed.json", project.ConsoleRoutes, "bootstrap/app.php",
+		project.Manifest, "composer.lock", "vendor/composer/installed.json", project.ConsoleRoutes, "bootstrap/app.php",
 		"bootstrap/providers.php", "config/app.php", "app/Console/Kernel.php",
 	}
 	catalogDirs = []string{
@@ -47,15 +47,18 @@ func modTime(path string) (time.Time, bool) {
 	return info.ModTime(), true
 }
 
-func CommandSources(p project.Project) time.Time {
+func CommandSources(p project.Project) (time.Time, error) {
 	var n newest
 	n.file(p.Artisan)
 	for _, rel := range commandFiles {
 		n.file(p.Path(rel))
 	}
-	consolePHP(p.Path("app"), &n)
+	roots, err := p.SourceRoots()
+	for _, root := range roots {
+		consolePHP(root, &n)
+	}
 	n.offer(gitHeadTime(p.Dir))
-	return n.t
+	return n.t, err
 }
 
 func CatalogSources(p project.Project) time.Time {

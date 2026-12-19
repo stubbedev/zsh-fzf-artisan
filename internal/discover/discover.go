@@ -28,7 +28,6 @@ const (
 	laravelCommand = `Illuminate\Console\Command`
 	symfonyCommand = `Symfony\Component\Console\Command\Command`
 	asCommand      = `Symfony\Component\Console\Attribute\AsCommand`
-	appDir         = "app"
 	bootstrapApp   = "bootstrap/app.php"
 	consoleKernel  = "app/Console/Kernel.php"
 	commandSuffix  = "Command.php"
@@ -67,7 +66,7 @@ type discoverer struct {
 
 func Discover(in Inputs) (Result, error) {
 	d := &discoverer{in: in, seen: map[string]bool{}, traits: traitCache{}, result: Result{Sources: map[string][]extract.Source{}}}
-	app := d.appPaths()
+	app, rootsErr := d.appPaths()
 	paths := slices.Clone(app)
 	for _, p := range in.Packages {
 		if laravelPackage(p) {
@@ -75,6 +74,7 @@ func Discover(in Inputs) (Result, error) {
 		}
 	}
 	files, err := parseCandidates(paths)
+	err = errors.Join(rootsErr, err)
 	for i, f := range files {
 		if i == len(app) {
 			d.closures()
@@ -142,12 +142,15 @@ func laravelPackage(p autoload.Package) bool {
 	return p.Name == autoload.FrameworkPackage || p.Name == autoload.ConsolePackage || len(p.Providers) > 0
 }
 
-func (d *discoverer) appPaths() []string {
+func (d *discoverer) appPaths() ([]string, error) {
+	roots, err := d.in.Project.SourceRoots()
 	var paths []string
-	project.WalkConsolePHP(d.in.Project.Path(appDir), func(path string) { paths = append(paths, path) })
+	for _, root := range roots {
+		project.WalkConsolePHP(root, func(path string) { paths = append(paths, path) })
+	}
 	paths = append(paths, d.registered()...)
 	slices.Sort(paths)
-	return slices.Compact(paths)
+	return slices.Compact(paths), err
 }
 
 func (d *discoverer) registered() []string {

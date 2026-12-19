@@ -1,22 +1,28 @@
 package project
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
 const (
 	ArtisanFile   = "artisan"
+	AppDir        = "app"
+	Manifest      = "composer.json"
 	ConsoleRoutes = "routes/console.php"
 	VendorDir     = "vendor"
 	phpExt        = ".php"
 	nodeModules   = "node_modules"
 
-	errResolve = "resolving %s: %w"
-	errMissing = "no %s file in %s or any parent directory"
+	errResolve  = "resolving %s: %w"
+	errManifest = "reading the autoload roots of %s: %w"
+	errMissing  = "no %s file in %s or any parent directory"
 )
 
 var ErrNotFound = errors.New("artisan not found")
@@ -48,6 +54,53 @@ func Find(cwd string) (Project, error) {
 }
 
 func (p Project) Path(rel string) string { return filepath.Join(p.Dir, filepath.FromSlash(rel)) }
+
+type manifest struct {
+	Autoload struct {
+		PSR4 map[string]json.RawMessage `json:"psr-4"`
+	} `json:"autoload"`
+}
+
+func (p Project) SourceRoots() ([]string, error) {
+	roots := []string{p.Path(AppDir)}
+	data, err := os.ReadFile(p.Path(Manifest))
+	if errors.Is(err, fs.ErrNotExist) {
+		return roots, nil
+	}
+	if err != nil {
+		return roots, fmt.Errorf(errManifest, p.Path(Manifest), err)
+	}
+	var m manifest
+	if err := json.Unmarshal(data, &m); err != nil {
+		return roots, fmt.Errorf(errManifest, p.Path(Manifest), err)
+	}
+	for _, raw := range m.Autoload.PSR4 {
+		var dirs []string
+		var one string
+		if json.Unmarshal(raw, &one) == nil {
+			dirs = []string{one}
+		} else if err := json.Unmarshal(raw, &dirs); err != nil {
+			return roots, fmt.Errorf(errManifest, p.Path(Manifest), err)
+		}
+		for _, d := range dirs {
+			root := p.Path(d)
+			if inProject(p.Dir, root) {
+				roots = append(roots, root)
+			}
+		}
+	}
+	slices.Sort(roots)
+	return slices.Compact(roots), nil
+}
+
+func inProject(dir, root string) bool {
+	rel, err := filepath.Rel(dir, root)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	first, _, _ := strings.Cut(rel, string(filepath.Separator))
+	return first != VendorDir
+}
 
 func Ignored(name string) bool {
 	return strings.HasPrefix(name, ".") || name == VendorDir || name == nodeModules

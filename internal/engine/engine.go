@@ -510,7 +510,9 @@ func (s *session) defsStale(now time.Time) bool {
 	case s.snap.Origin == snapshot.OriginStatic && now.Sub(time.Unix(0, s.snap.DefsAt)) > StaticRetry:
 		return true
 	}
-	return freshness.CommandSources(s.project).UnixNano() > s.snap.DefsAt
+	newest, err := freshness.CommandSources(s.project)
+	s.warn(err)
+	return newest.UnixNano() > s.snap.DefsAt
 }
 
 func (s *session) depsChanged() bool {

@@ -1,1 +1,1 @@
-{"autoload": {"psr-4": {"App\\": "app/", "Acme\\Pkg\\": "vendor/acme/pkg/src/", "Other\\Lib\\": "vendor/other/lib/src/"}}}
+{"autoload": {"psr-4": {"App\\": "app/", "Modules\\": ["Modules/"], "Acme\\Pkg\\": "vendor/acme/pkg/src/", "Other\\Lib\\": "vendor/other/lib/src/"}}}

@@ -29,11 +29,14 @@ func TestCommandSourcesSeeRemovedFiles(t *testing.T) {
 		}
 	}
 	p := project.Project{Dir: dir, Artisan: filepath.Join(dir, project.ArtisanFile)}
-	before := freshness.CommandSources(p)
+	before, err := freshness.CommandSources(p)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(gone); err != nil {
 		t.Fatal(err)
 	}
-	if after := freshness.CommandSources(p); !after.After(before) {
+	if after, err := freshness.CommandSources(p); err != nil || !after.After(before) {
 		t.Errorf("removing a command file left the newest source at %v (was %v)", after, before)
 	}
 }

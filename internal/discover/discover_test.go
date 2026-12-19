@@ -72,6 +72,7 @@ func TestDiscover(t *testing.T) {
 			Arguments: []console.Argument{{Name: "tier", Required: true, Description: "The tier"}},
 			Options:   []console.Option{{Name: "dry-run"}, env},
 		},
+		{Name: "billing:invoice", Options: []console.Option{env}},
 		{Name: "jobs:registered", Options: []console.Option{env}},
 		{
 			Name: "legacy:run", Description: "Run the legacy thing", Hidden: true,
@@ -98,6 +99,7 @@ func TestDiscover(t *testing.T) {
 		"acme:go":         {{Path: path("vendor/acme/pkg/src/Console/AcmeCommand.php")}},
 		"acme:invoke":     {{Path: path("vendor/acme/pkg/src/Console/InvokableCommand.php")}},
 		"billing:charge":  {{Path: path("app/Billing/Console/Commands/ChargeCommand.php")}},
+		"billing:invoice": {{Path: path("Modules/Billing/Console/InvoiceCommand.php")}},
 		"jobs:registered": {{Path: path("app/Jobs/RegisteredCommand.php")}},
 		"legacy:run":      {{Path: path("app/Console/Commands/Legacy.php")}, {Path: path("app/Console/Commands/BaseLegacy.php")}},
 		"mail:send":       {{Path: path("routes/console.php"), Command: "mail:send"}},
