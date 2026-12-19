@@ -112,6 +112,12 @@ _artisan_fzf_available() { return 1 }
 
 cd $PROJ
 
+# A cold first tab serves definitions read from the sources, before php ran.
+"$BIN" complete --cwd $PROJ --current 2 -- artisan "" | grep -q '^app:sync' ||
+  { print -u2 "cold tab lacks the source-defined command"; exit 1 }
+# What the shim's chpwd prewarm runs: php's own list replaces the static one.
+"$BIN" refresh --cwd $PROJ --current 2 -- artisan ""
+
 # --- assertions ----------------------------------------------------------------
 typeset -g fail=0
 reset_recording() { COMPADDED=(); MESSAGES=(); FILES_CALLED=0; DEFAULT_CALLED=0; PREV_PHP_CALLED=0 }

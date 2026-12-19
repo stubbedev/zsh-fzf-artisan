@@ -34,10 +34,10 @@ if [ $((now - ots)) -ge 86400 ]; then
     old="$ver"
 fi
 
-# Wanted version: newest release, else the checkout's Cargo.toml floor.
+# Wanted version: newest release, else the checkout's VERSION floor.
 wanted="$old"
-if [ -z "$wanted" ] && [ -f "$plugin/Cargo.toml" ]; then
-    wanted=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' "$plugin/Cargo.toml" | head -1)
+if [ -z "$wanted" ] && [ -f "$plugin/VERSION" ]; then
+    read -r wanted <"$plugin/VERSION" || true
 fi
 [ -n "$wanted" ] || exit 0
 
@@ -59,6 +59,7 @@ printf '%s %s\n' "$wanted" "$now" >"$dstamp" 2>/dev/null || true
 
 case "$(uname -s):$(uname -m)" in
 Darwin:arm64 | Darwin:aarch64) target="aarch64-apple-darwin" ;;
+Darwin:x86_64) target="x86_64-apple-darwin" ;;
 Linux:arm64 | Linux:aarch64) target="aarch64-unknown-linux-musl" ;;
 Linux:x86_64 | Linux:amd64) target="x86_64-unknown-linux-musl" ;;
 *) exit 0 ;;

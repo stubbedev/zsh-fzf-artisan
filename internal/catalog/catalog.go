@@ -1,0 +1,199 @@
+package catalog
+
+import (
+	"bytes"
+	"strings"
+
+	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
+)
+
+type Set uint8
+
+const (
+	Models Set = iota
+	Seeders
+	Providers
+	ConfigKeys
+	QueueConnections
+	DatabaseConnections
+	Stores
+	Disks
+	Guards
+	Tests
+	Migrations
+	Environments
+	Events
+	Tables
+	Suites
+	Groups
+	RouteNames
+	Queues
+	RouteURIs
+	PublishTags
+	FrameworkConfigs
+	PasswordBrokers
+	HTTPMethods
+	numSets
+)
+
+var tags = [numSets]string{
+	Models: "model", Seeders: "seeder", Providers: "provider", ConfigKeys: "configkey",
+	QueueConnections: "qconn", DatabaseConnections: "dbconn", Stores: "store", Disks: "disk",
+	Guards: "guard", Tests: "test", Migrations: "migration", Environments: "env", Events: "event",
+	Tables: "table", Suites: "suite", Groups: "group", RouteNames: "route", Queues: "queue",
+	RouteURIs: "uri", PublishTags: "publishtag", FrameworkConfigs: "frameworkconfig",
+	PasswordBrokers: "broker", HTTPMethods: "httpmethod",
+}
+
+func setOfTag(tag string) (Set, bool) {
+	for s := range numSets {
+		if tags[s] == tag {
+			return s, true
+		}
+	}
+	return 0, false
+}
+
+var httpMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"}
+
+const (
+	cmdDBSeed       = "db:seed"
+	cmdDB           = "db"
+	cmdDBPrefix     = "db:"
+	cmdVendorPub    = "vendor:publish"
+	cmdConfigShow   = "config:show"
+	cmdConfigPub    = "config:publish"
+	cmdTest         = "test"
+	cmdMigrate      = "migrate"
+	cmdRouteList    = "route:list"
+	cmdMakeListener = "make:listener"
+	cmdEventList    = "event:list"
+	cmdMakeCtrl     = "make:controller"
+	cmdAuthResets   = "auth:clear-resets"
+	cmdQueueMonitor = "queue:monitor"
+)
+
+func For(command string, ref console.Ref) (Set, bool) {
+	option := ref.Kind == console.KindOption
+	switch ref.Name {
+	case "model":
+		return Models, true
+	case "parent":
+		return Models, command == cmdMakeCtrl
+	case "class":
+		return Seeders, command == cmdDBSeed
+	case "seeder":
+		return Seeders, true
+	case "provider":
+		return Providers, command == cmdVendorPub
+	case "tag":
+		return PublishTags, command == cmdVendorPub
+	case "connection":
+		if command == cmdDB || strings.HasPrefix(command, cmdDBPrefix) {
+			return DatabaseConnections, true
+		}
+		return QueueConnections, true
+	case "database", "databases":
+		return DatabaseConnections, option
+	case "store":
+		return Stores, true
+	case "disk":
+		return Disks, true
+	case "guard":
+		return Guards, true
+	case "config":
+		return ConfigKeys, command == cmdConfigShow
+	case "filter":
+		return Tests, command == cmdTest
+	case "path", "except-path":
+		if command == cmdRouteList {
+			return RouteURIs, true
+		}
+		return Migrations, ref.Name == "path" && strings.HasPrefix(command, cmdMigrate)
+	case "method":
+		return HTTPMethods, command == cmdRouteList
+	case "env":
+		return Environments, true
+	case "event":
+		return Events, command == cmdMakeListener || command == cmdEventList
+	case "table":
+		return Tables, true
+	case "testsuite":
+		return Suites, true
+	case "group", "exclude-group":
+		return Groups, command == cmdTest
+	case "name":
+		switch command {
+		case cmdRouteList:
+			return RouteNames, true
+		case cmdConfigPub:
+			return FrameworkConfigs, true
+		case cmdAuthResets:
+			return PasswordBrokers, true
+		}
+	case "queue":
+		return Queues, true
+	case "queues":
+		return Queues, command == cmdQueueMonitor
+	}
+	return 0, false
+}
+
+type Catalog [numSets][]string
+
+const (
+	header    = "# catalog\n"
+	separator = "\t"
+	newline   = "\n"
+)
+
+func (c *Catalog) Encode() []byte {
+	var b strings.Builder
+	b.WriteString(header)
+	for s := range numSets {
+		for _, v := range c[s] {
+			if strings.ContainsAny(v, "\t\n\r") || v == "" {
+				continue
+			}
+			b.WriteString(tags[s])
+			b.WriteString(separator)
+			b.WriteString(v)
+			b.WriteString(newline)
+		}
+	}
+	return []byte(b.String())
+}
+
+func Values(data []byte, s Set) []string {
+	if s == HTTPMethods {
+		return httpMethods
+	}
+	var out []string
+	prefix := []byte(tags[s] + separator)
+	for {
+		i := bytes.Index(data, prefix)
+		if i < 0 {
+			return out
+		}
+		if i > 0 && data[i-1] != newline[0] {
+			data = data[i+1:]
+			continue
+		}
+		value, rest, _ := bytes.Cut(data[i+len(prefix):], []byte(newline))
+		out = append(out, string(value))
+		data = rest
+	}
+}
+
+func Counts(data []byte) map[string]int {
+	counts := map[string]int{}
+	for len(data) > 0 {
+		line, rest, _ := bytes.Cut(data, []byte(newline))
+		data = rest
+		tag, _, ok := bytes.Cut(line, []byte(separator))
+		if _, known := setOfTag(string(tag)); ok && known {
+			counts[string(tag)]++
+		}
+	}
+	return counts
+}

@@ -58,7 +58,7 @@ typeset -g _ARTISAN_REPO="stubbedev/zsh-fzf-artisan"
 # Resolves the newest published release tag from GitHub and caches it, so the
 # binary tracks releases without a git pull. Uses the `releases/latest`
 # redirect (no API token, no rate limit, no jq). Curl-only; wget users keep the
-# Cargo.toml floor. Silent and best-effort — a failed lookup just refreshes the
+# VERSION floor. Silent and best-effort — a failed lookup just refreshes the
 # timestamp so we retry no more than once per TTL.
 function _artisan_refresh_latest() {
   local stamp="$ARTISAN_CACHE_DIR/latest.stamp"
@@ -78,7 +78,7 @@ function _artisan_refresh_latest() {
 
 # Sets REPLY to the binary version to run: the newest published release
 # (cached, refreshed in the background at most once a day so startup never
-# blocks on the network), falling back to the Cargo.toml floor when no release
+# blocks on the network), falling back to the checkout's VERSION when no release
 # has been resolved yet (fresh clone, offline, or curl absent).
 function _artisan_wanted_version() {
   REPLY=""
@@ -92,21 +92,15 @@ function _artisan_wanted_version() {
     REPLY="$cached"
     return 0
   fi
-  local line
-  while IFS= read -r line; do
-    if [[ "$line" == version*=* ]]; then
-      REPLY="${${line#*\"}%%\"*}"
-      return 0
-    fi
-  done <"$_ARTISAN_PLUGIN_DIR/Cargo.toml" 2>/dev/null
-  return 1
+  IFS= read -r REPLY <"$_ARTISAN_PLUGIN_DIR/VERSION" 2>/dev/null
+  [[ -n "$REPLY" ]]
 }
 
 function _artisan_locate_binary() {
   local c
-  # Prefer the downloaded binary in the cache dir; then one committed to the
-  # plugin's bin/; then a local dev build (target/release, unsupported platforms).
-  for c in "$_ARTISAN_BIN_DIR/artisan-comp" "$_ARTISAN_PLUGIN_DIR/bin/artisan-comp" "$_ARTISAN_PLUGIN_DIR/target/release/artisan-comp"; do
+  # Prefer the downloaded binary in the cache dir; then a local build in the
+  # plugin's bin/ (`just build`, or platforms without a prebuilt release).
+  for c in "$_ARTISAN_BIN_DIR/artisan-comp" "$_ARTISAN_PLUGIN_DIR/bin/artisan-comp"; do
     if [[ -x "$c" ]]; then
       _ARTISAN_COMP_BIN="$c"
       return 0
@@ -124,10 +118,8 @@ function _artisan_ensure_binary() {
   local wanted=$REPLY
 
   if _artisan_locate_binary; then
-    # Dev build (target/release) is a local escape hatch — never touched.
-    [[ "$_ARTISAN_COMP_BIN" == "$_ARTISAN_PLUGIN_DIR/target/release/"* ]] && return 0
-    # Version-check the rest. The downloaded copy records its version in a
-    # stamp (fork-free); a committed plugin binary has none, so ask it once.
+    # The downloaded copy records its version in a stamp (fork-free); a local
+    # build has none, so ask it once.
     local vfile="" have=""
     [[ "$_ARTISAN_COMP_BIN" == "$_ARTISAN_BIN_DIR/"* ]] && vfile="$_ARTISAN_BIN_DIR/.version"
     if [[ -n "$vfile" && -f "$vfile" ]]; then
@@ -154,6 +146,7 @@ function _artisan_ensure_binary() {
   local target
   case "$OSTYPE:$(uname -m)" in
     darwin*:arm64|darwin*:aarch64) target="aarch64-apple-darwin" ;;
+    darwin*:x86_64)                target="x86_64-apple-darwin" ;;
     linux*:arm64|linux*:aarch64)   target="aarch64-unknown-linux-musl" ;;
     linux*:x86_64|linux*:amd64)    target="x86_64-unknown-linux-musl" ;;
     *) return 1 ;;
@@ -313,6 +306,12 @@ function _artisan_complete() {
   [[ -z "$items" ]] && return
 
   if _artisan_fzf_available; then
+    # Commands preview their full definition (arguments, options, defaults)
+    # from the engine's cache; values preview their description.
+    local preview='echo {2..}'
+    if [[ "$prompt" == "Artisan Command" || "$prompt" == "Artisan Namespace" ]]; then
+      preview="${(q)_ARTISAN_COMP_BIN} describe --cwd ${(q)PWD} -- {1}"
+    fi
     # With multi-select tab must keep its native toggle role; enter accepts.
     local -a flags
     if [[ "$multi" == 1 ]]; then
@@ -324,7 +323,7 @@ function _artisan_complete() {
     # flags win in fzf, so these override the defaults above.
     local selected
     selected=$(fzf \
-      --preview 'echo {2..}' \
+      --preview "$preview" \
       --preview-window=right:50%:wrap \
       --height=40% \
       --reverse \

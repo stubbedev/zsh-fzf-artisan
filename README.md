@@ -28,23 +28,29 @@ Without fzf the same candidates come through native zsh completion, filtered by 
 ## What it does
 
 - Type `artisan` instead of `php artisan`, from any subdirectory of your project
-- Press `Tab` to complete commands, arguments, and options
-- Completes **argument and option values** by parsing your command's PHP source. Candidates come from:
-  - values your code compares against `$this->argument()`/`$this->option()` (`===`, `in_array`, `match`, `switch`) — resolved through variable aliases, class constants, and backed enums
-  - validation rules: `'mode' => 'required|in:fast,slow'` and `Rule::in([...])`
-  - prompt fallbacks: `$this->option('env') ?? $this->choice('Which?', [...])` and Laravel Prompts `select()`/`multiselect()`
-  - Symfony `complete()` overrides: `mustSuggestOptionValuesFor()` + `suggestValues([...])`
+- Press `Tab` to complete commands, arguments, and options of every command: your app's, Laravel's own, and those of installed packages
+- Works without php on the host (Sail, Docker): command definitions are read from the PHP sources of the app, the framework and its packages; when php is there, `artisan list` refreshes them in the background
+- Completes **argument and option values** by parsing the PHP source of the command, its parent classes and the files they use. Candidates come from:
+  - values the code compares an argument or option against: `===`, `==`, `!==`, `in_array`, `array_search`, `match`, `switch`, string and integer literals alike, also inside the private methods the value is passed to
+  - dispatch tables: `isset(self::HANDLERS[$type])`, `array_key_exists($type, $this->drivers)`, `self::MAP[$type] ?? ...` offer the table's keys
+  - class constants (same file, parents, or imported), properties, backed enums (`Enum::Case->value`, `->name`, `Enum::from()`/`tryFrom()`, `Enum::cases()`, `array_column`, `pluck`, `array_map(fn ($c) => $c->name, ...)`) and static methods that return such sets (`Enum::values()`)
+  - values traced through variables, casts, ternaries, `trim`/`strtolower`/`Str::lower`, `explode`, `array_map`/`array_filter`/`collect()->map()` callbacks and `foreach`
+  - validation rules: `'mode' => 'required|in:fast,slow'`, `Rule::in([...])`, `new In([...])`, `Rule::enum(Mode::class)`
+  - prompts: `$this->option('env') ?? $this->choice('Which?', [...])`, `$this->components->choice()`, `anticipate()`, Laravel Prompts `select()`/`multiselect()`/`suggest()`, a prompt assigned to the variable when the option is missing, and `promptForMissingArgumentsUsing()`
+  - Symfony: `complete()` overrides (`mustSuggestOptionValuesFor()` + `suggestValues([...])`), `suggestedValues` of `InputOption`/`InputArgument`/`addOption()`/`addArgument()`, `$input->getOption()`, and `#[Argument]`/`#[Option]` parameters
+  - closure commands in `routes/console.php`, including their typed parameters
 - Completes well-known Laravel values by argument/option name, all parsed statically from your project:
-  - model classes (`--model=`), seeder classes (`db:seed --class=`), service providers (`vendor:publish --provider=`), event classes (`make:listener --event=`)
-  - config keys, dotted (`config:show app.name`) and connection/store/disk/guard names
-  - test names for `test --filter=` (PHPUnit classes, `test*`/`#[Test]`/`@test` methods, and Pest descriptions), suites for `test --testsuite=` (phpunit.xml), groups for `test --group=` (`#[Group]`/`@group`)
+  - model classes (`--model=`, `make:controller --parent=`), seeder classes (`db:seed --class=`, `--seeder=`), event classes (`make:listener --event=`, `event:list --event=`)
+  - service providers of the app and of installed packages (`vendor:publish --provider=`) and publish tags (`vendor:publish --tag=`)
+  - config keys, dotted (`config:show app.name`), framework config files (`config:publish`), and connection/store/disk/guard/password-broker names (`db` and `db:*` complete database connections, `queue:*` queue connections)
+  - test names for `test --filter=` (PHPUnit classes, `test*`/`#[Test]`/`@test` methods, and Pest `it`/`test`/`describe` descriptions), suites for `test --testsuite=` (phpunit.xml), groups for `test --group=` (`#[Group]`/`@group`)
   - migration file paths (`migrate --path=`), table names from `Schema::create()` (`db:table`, `make:migration --table=`)
-  - route names (`route:list --name=`), queue names from config/queue.php (`--queue=`)
+  - route names (`route:list --name=`) and URIs (`route:list --path=`), queue names from config/queue.php (`--queue=`, `queue:monitor`)
   - HTTP methods (`route:list --method=`), environments (`--env=`)
 - Path-shaped options with no known values (`--path=`, `--file=`) fall back to zsh file completion instead of a dead tab
 - Repeatable options (`migrate --path=`) allow fzf multi-select — pick several with `Tab`, accept with `Enter`
 - Optional: bridges to Laravel's own `_complete` for runtime-only values (publish tags, option `suggestedValues`) when you opt in — see `ARTISAN_COMP_NATIVE` below
-- With fzf: fuzzy picker with descriptions
+- With fzf: fuzzy picker with descriptions; commands preview their arguments, options and defaults
 - Without fzf: native zsh completion filtered by prefix
 - Also completes `php artisan ...`, `sail artisan ...`, and `herd php artisan ...` — non-artisan uses keep their original completions
 - Fish shim included (`artisan.fish`) — same engine, fish's own pager
@@ -55,7 +61,7 @@ Without fzf the same candidates come through native zsh completion, filtered by 
 - **zsh**, **curl** (or wget)
 - **fzf** _(optional)_ — enables the fuzzy picker; falls back to standard zsh completion without it
 
-Completions are powered by a prebuilt binary (`artisan-comp`) that the plugin downloads automatically in the background on first load — no toolchain needed. Prebuilt targets: Linux (x86_64, aarch64, static musl) and macOS (aarch64). On other platforms, build it yourself with `cargo build --release`; the plugin picks up `target/release/artisan-comp` automatically.
+Completions are powered by a prebuilt binary (`artisan-comp`) that the plugin downloads automatically in the background on first load — no toolchain needed. Prebuilt targets: Linux (x86_64, aarch64, static) and macOS (aarch64, x86_64). On other platforms, build it yourself with Go (`just build`, or `go build -o bin/artisan-comp ./cmd/artisan-comp` in the plugin directory); the plugin picks up `bin/artisan-comp` automatically.
 
 ### Install fzf (optional)
 
@@ -210,22 +216,25 @@ It is consulted **only** when the static sources find nothing for the value you'
 The binary:
 
 - Finds `artisan` by walking up the directory tree — no need to be in the project root
-- Boots php exactly once per cache refresh: a single `artisan list --format=json` carries every command's full definition. Everything derived from your project is cached in `~/.cache/artisan` — the command list, per-command argument values extracted from your sources, and a project-wide catalog of well-known values (config keys, test names, migrations, models, …). A cached tab press takes ~1ms and never parses or boots anything
-- Two independent invalidation signals so edits only rebuild what they affect: command-definition sources (Console dirs, `composer.lock`, `routes/console.php`, `bootstrap/app.php`) refresh the list/value caches; catalog sources (`config/`, `tests/`, `database/`, `app/Models`, `app/Providers`, `app/Events`, `routes/`, `phpunit.xml`, `.env.*`) refresh the catalog. Editing a test never triggers an artisan re-list
-- Completes position-aware: already-supplied positional arguments and already-typed options drop out of the suggestions
-- Invalidates caches when `artisan`, `composer.lock`, or command sources change (`app/Console/Commands/`, `app/Modules/**/Console/`, `app/Console/Kernel.php`, `routes/console.php`, `bootstrap/app.php`)
-- Discovers commands in `app/Console/Commands/`, `app/Modules/**/Console/`, `app/Console/Kernel.php`, and `routes/console.php`
-- Parses your command sources with [mago](https://github.com/carthage-software/mago)'s PHP parser to extract valid values from comparisons (`===`/`!==`), `in_array()` (negated too), `match`, and `switch` — resolving variable aliases, same-file class constants, and backed enums (`Enum::Case->value`, `Enum::from()`/`tryFrom()`, `Enum::cases()`) — plus validation rules (`in:a,b`, `Rule::in`), prompt fallbacks (`?? $this->choice(...)`, `?: select(...)`), and Symfony `complete()` overrides (`suggestValues`)
-- Falls back to well-known sources by argument/option name and command: `model` → `app/Models`, `db:seed --class` → `database/seeders`, `vendor:publish --provider` → `app/Providers`, `make:listener --event` → `app/Events`, `connection`/`database`/`store`/`disk`/`guard` → config keys, `config:show` → dotted config keys, `test --filter`/`--group`/`--testsuite` → test names/groups/suites, `migrate --path` → migration files, `table` → `Schema::create()` names, `route:list --name`/`--method` → route names/HTTP verbs, `--queue` → config/queue.php, `--env` → `.env.*`
+- Keeps one snapshot per project in `~/.cache/artisan`: the rendered command list, every command's definition, the values extracted from every command's sources, and a project-wide catalog of well-known values (config keys, test names, migrations, models, providers, …). A tab press reads that one file and never parses, walks or boots anything; it takes about a millisecond
+- Builds the snapshot without php: it reads the command classes of `app/` (any `Console` directory, plus classes registered in `bootstrap/app.php` or the console kernel), the closures of `routes/console.php`, Laravel's own commands and those of every package Laravel discovers (`vendor/composer/installed.json`) — signatures, `getArguments()`/`getOptions()`, Symfony's `configure()`, `#[AsCommand]` — with [php-parser-go](https://github.com/stubbedev/php-parser-go), resolving classes through Composer's autoloader. The first tab in a new project is served from that, even before php ran
+- Refreshes in the background, at most once every three seconds per project and never while another refresh runs: `artisan list --format=json` replaces the static definitions when php is available (tried again every five minutes when it fails), and each part is rebuilt only when its sources changed — command sources (Console dirs, `composer.lock`, `vendor/composer/installed.json`, `routes/console.php`, `bootstrap/`, `.git/HEAD`) for the definitions, the exact files each extraction read for the values, and `config/`, `tests/`, `database/`, `app/Models`, `app/Providers`, `app/Events`, `routes/`, `phpunit.xml`, `.env.*` for the catalog. Editing a test never triggers an artisan re-list
+- Completes position-aware: already-supplied positional arguments and already-typed options drop out of the suggestions; hidden commands are not listed but still complete
 - Synthesizes `test`'s phpunit passthrough options (`--filter`, `--group`, `--exclude-group`, `--testsuite`) that Laravel forwards without declaring
 - Offers zsh file completion for path-shaped options with no known values, and fzf multi-select for repeatable options
 - Optionally bridges to Laravel's `_complete` for runtime-only values when `ARTISAN_COMP_NATIVE=1`, consulted only when static sources come up empty (results cached for 60s)
 
+`artisan-comp describe --cwd DIR -- COMMAND` prints a command's arguments and options from the snapshot; the fzf preview uses it.
+
+## Development
+
+Tools come from the Nix flake (`nix develop`, or `direnv allow`). `just check` runs vet, lint, the Go tests, the shell shim tests and the build; `tests/smoke.sh bin/artisan-comp path/to/laravel-app` exercises a real app.
+
 ## Releasing (maintainers)
 
-Bump `version` in `Cargo.toml`, tag the commit `v<version>`, push the tag. CI builds Linux (musl) binaries for x86_64 and aarch64 and a macOS binary for aarch64 and attaches them to the GitHub release.
+`just release-patch` (or `-minor`, `-major`) bumps `VERSION`, tags the commit `v<version>` and pushes both. CI cross-compiles static binaries for Linux (x86_64, aarch64) and macOS (aarch64, x86_64) and attaches them to the GitHub release.
 
-Installed plugins track the newest GitHub release automatically — no `git pull` required to receive a new binary. The shim resolves the latest release tag (via the `releases/latest` redirect, throttled to once a day) and silently downloads the matching binary in the background on a subsequent shell; the update is checksum-verified and invisible to the user. The `Cargo.toml` version is only a fallback used before the first successful lookup (fresh clone, offline, or `curl` unavailable). Changes to the plugin's own `.zsh` script still require updating the checkout.
+Installed plugins track the newest GitHub release automatically — no `git pull` required to receive a new binary. The shim resolves the latest release tag (via the `releases/latest` redirect, throttled to once a day) and silently downloads the matching binary in the background on a subsequent shell; the update is checksum-verified and invisible to the user. `VERSION` is only a fallback used before the first successful lookup (fresh clone, offline, or `curl` unavailable). Changes to the plugin's own `.zsh` script still require updating the checkout.
 
 Release binaries carry signed GitHub build provenance. To verify one:
 

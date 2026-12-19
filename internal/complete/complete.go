@@ -1,0 +1,318 @@
+package complete
+
+import (
+	"bytes"
+	"slices"
+	"strings"
+
+	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
+)
+
+const (
+	TitleCommand   = "Artisan Command"
+	TitleNamespace = "Artisan Namespace"
+	TitleArgs      = "Artisan Args"
+	titlePrefix    = "Artisan "
+	MultiPrefix    = "MULTI\t"
+	FilesDirective = "__ARTISAN_FILES__"
+
+	tab     = '\t'
+	newline = '\n'
+
+	nativeArgumentPrefix = "arg:"
+	internalPrefix       = "_"
+	commandArgument      = "command"
+	testCommand          = "test"
+
+	hintOptional   = " [optional value]"
+	hintRepeatable = " [repeatable]"
+	hintDefault    = " (default: "
+	hintClose      = ")"
+	valueFor       = "value for --"
+	argValueOpen   = "<"
+	argValueClose  = "> value"
+)
+
+var globalOptions = []string{"help", "quiet", "verbose", "version", "ansi", "no-ansi", "no-interaction", "env", "silent"}
+
+var pathSegments = []string{"path", "paths", "file", "files", "dir", "directory"}
+
+var testPassthrough = []console.Option{
+	{Name: "filter", Description: "Filter which tests to run (phpunit)", AcceptValue: true, ValueRequired: true},
+	{Name: "group", Description: "Only run tests from the specified group(s) (phpunit)", AcceptValue: true, ValueRequired: true},
+	{Name: "exclude-group", Description: "Exclude tests from the specified group(s) (phpunit)", AcceptValue: true, ValueRequired: true},
+	{Name: "testsuite", Description: "Only run tests from the specified test suite (phpunit)", AcceptValue: true, ValueRequired: true},
+}
+
+type Request struct {
+	Words   []string
+	Current int
+}
+
+func (r Request) Command() string {
+	if len(r.Words) < 2 {
+		return ""
+	}
+	return r.Words[1]
+}
+
+func (r Request) word(i int) (string, bool) {
+	if i < 0 || i >= len(r.Words) {
+		return "", false
+	}
+	return r.Words[i], true
+}
+
+type Values interface {
+	Static(ref console.Ref) []string
+	Native(key string) []string
+}
+
+func Commands(commands []console.Command) []byte {
+	var b bytes.Buffer
+	b.WriteString(TitleCommand)
+	b.WriteByte(newline)
+	for i := range commands {
+		c := &commands[i]
+		if c.Name == "" || c.Hidden || strings.HasPrefix(c.Name, internalPrefix) {
+			continue
+		}
+		b.WriteString(c.Name)
+		b.WriteByte(tab)
+		b.WriteString(c.Description)
+		b.WriteByte(newline)
+	}
+	return b.Bytes()
+}
+
+func Namespace(listing []byte, namespace string) []byte {
+	prefix := []byte(namespace + console.NamespaceSeparator)
+	var b bytes.Buffer
+	_, body, _ := bytes.Cut(listing, []byte{newline})
+	for len(body) > 0 {
+		line, rest, _ := bytes.Cut(body, []byte{newline})
+		body = rest
+		if bytes.HasPrefix(line, prefix) {
+			if b.Len() == 0 {
+				b.WriteString(TitleNamespace)
+				b.WriteByte(newline)
+			}
+			b.Write(line)
+			b.WriteByte(newline)
+		}
+	}
+	return b.Bytes()
+}
+
+func isGlobal(name string) bool { return slices.Contains(globalOptions, name) }
+
+func PathLike(key string) bool {
+	for _, segment := range strings.FieldsFunc(key, func(r rune) bool { return r == '-' || r == '_' }) {
+		if slices.Contains(pathSegments, segment) {
+			return true
+		}
+	}
+	return false
+}
+
+func Hints(o *console.Option) string {
+	var b strings.Builder
+	if o.AcceptValue && !o.ValueRequired {
+		b.WriteString(hintOptional)
+	}
+	if o.Multiple {
+		b.WriteString(hintRepeatable)
+	}
+	if o.Default != "" {
+		b.WriteString(hintDefault)
+		b.WriteString(o.Default)
+		b.WriteString(hintClose)
+	}
+	return b.String()
+}
+
+func ScanPriorWords(prior []string, takesValue func(string) bool) (int, bool) {
+	separator := slices.Index(prior, console.EndOfOptions)
+	filled := 0
+	consumed := false
+	for i, w := range prior {
+		if consumed {
+			consumed = false
+			continue
+		}
+		afterSeparator := separator >= 0 && i > separator
+		if !afterSeparator && strings.HasPrefix(w, console.ShortcutPrefix) {
+			consumed = takesValue(w)
+			continue
+		}
+		if w != "" && w != console.EndOfOptions {
+			filled++
+		}
+	}
+	return filled, separator >= 0
+}
+
+func OptionUsed(prior []string, flags []string) bool {
+	for _, w := range prior {
+		for _, flag := range flags {
+			if flag == "" {
+				continue
+			}
+			if w == flag || (strings.HasPrefix(w, flag) && strings.HasPrefix(w[len(flag):], console.ValueSeparator)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func withPassthrough(cmd *console.Command) []console.Option {
+	if cmd.Name != testCommand {
+		return cmd.Options
+	}
+	options := slices.Clip(cmd.Options)
+	for _, o := range testPassthrough {
+		if _, exists := cmd.Option(o.Name); !exists {
+			options = append(options, o)
+		}
+	}
+	return options
+}
+
+type line struct{ b bytes.Buffer }
+
+func (l *line) title(multi bool, title string) {
+	if multi {
+		l.b.WriteString(MultiPrefix)
+	}
+	l.b.WriteString(title)
+	l.b.WriteByte(newline)
+}
+
+func (l *line) item(parts ...string) {
+	for i, p := range parts {
+		if i == len(parts)-1 && i > 0 {
+			l.b.WriteByte(tab)
+		}
+		l.b.WriteString(p)
+	}
+	l.b.WriteByte(newline)
+}
+
+func Args(req Request, cmd *console.Command, values Values) []byte {
+	options := withPassthrough(cmd)
+	valueOptions := map[string]*console.Option{}
+	for i := range options {
+		o := &options[i]
+		if !o.AcceptValue {
+			continue
+		}
+		for _, flag := range o.Flags() {
+			valueOptions[flag] = o
+		}
+	}
+	end := min(max(req.Current-1, 2), len(req.Words))
+	prior := req.Words[min(2, end):end]
+	filled, positionalOnly := ScanPriorWords(prior, func(w string) bool { _, ok := valueOptions[w]; return ok })
+	current, hasCurrent := req.word(req.Current - 1)
+
+	optionValues := func(o *console.Option) []string {
+		if v := values.Static(console.Ref{Kind: console.KindOption, Name: o.Name}); len(v) > 0 {
+			return v
+		}
+		return values.Native(o.Name)
+	}
+
+	var out line
+	if !positionalOnly {
+		if hasCurrent && strings.HasPrefix(current, console.ShortcutPrefix) {
+			if flag, _, ok := strings.Cut(current, console.ValueSeparator); ok {
+				if o, ok := valueOptions[flag]; ok {
+					if vals := optionValues(o); len(vals) > 0 {
+						out.title(o.Multiple, titlePrefix+flag)
+						for _, v := range vals {
+							out.item(flag, console.ValueSeparator, v, valueFor+o.Name)
+						}
+						return out.b.Bytes()
+					}
+					if PathLike(o.Name) {
+						out.title(false, titlePrefix+flag)
+						out.item(FilesDirective)
+						return out.b.Bytes()
+					}
+				}
+			}
+		}
+		if previous, ok := req.word(req.Current - 2); ok && (!hasCurrent || !strings.HasPrefix(current, console.ShortcutPrefix)) {
+			if o, ok := valueOptions[previous]; ok {
+				if vals := optionValues(o); len(vals) > 0 {
+					out.title(false, titlePrefix+o.Flag())
+					for _, v := range vals {
+						out.item(v, valueFor+o.Name)
+					}
+					return out.b.Bytes()
+				}
+				if PathLike(o.Name) {
+					out.title(false, titlePrefix+o.Flag())
+					out.item(FilesDirective)
+					return out.b.Bytes()
+				}
+			}
+		}
+	}
+
+	out.title(false, TitleArgs)
+	position := 0
+	emitted := false
+	firstEmpty := ""
+	for _, a := range cmd.Arguments {
+		if a.Name == commandArgument {
+			continue
+		}
+		alreadyFilled := position < filled && !a.Array
+		position++
+		if alreadyFilled {
+			continue
+		}
+		vals := values.Static(console.Ref{Kind: console.KindArgument, Name: a.Name})
+		if len(vals) == 0 && firstEmpty == "" {
+			firstEmpty = a.Name
+		}
+		for _, v := range vals {
+			emitted = true
+			out.item(v, argValueOpen+a.Name+argValueClose)
+		}
+	}
+	if !emitted && firstEmpty != "" && (!hasCurrent || !strings.HasPrefix(current, console.ShortcutPrefix)) {
+		for _, v := range values.Native(nativeArgumentPrefix + firstEmpty) {
+			out.item(v, argValueOpen+firstEmpty+argValueClose)
+		}
+	}
+	if positionalOnly {
+		return out.b.Bytes()
+	}
+	for i := range options {
+		o := &options[i]
+		if isGlobal(o.Name) {
+			continue
+		}
+		flags := o.Flags()
+		if !o.Multiple && OptionUsed(prior, flags) {
+			continue
+		}
+		eq := ""
+		if o.AcceptValue {
+			eq = console.ValueSeparator
+		}
+		desc := o.Description + Hints(o)
+		shortcutPrefix := ""
+		if len(o.Shortcuts) > 0 {
+			shortcutPrefix = "(" + strings.Join(flags[1:], "|") + ") "
+		}
+		out.item(flags[0], eq, shortcutPrefix+desc)
+		for _, s := range flags[1:] {
+			out.item(s, eq, desc)
+		}
+	}
+	return out.b.Bytes()
+}

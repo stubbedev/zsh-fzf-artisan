@@ -1,0 +1,12 @@
+{"application":{"name":"Laravel Framework","version":"13.0.0"},"commands":[
+ {"name":"app:sync","description":"Sync\nthings","usage":["app:sync [options] [--] <source>","sync"],"hidden":false,"definition":{
+   "arguments":{"source":{"name":"source","is_required":true,"is_array":false,"description":"The source","default":null}},
+   "options":{
+     "mode":{"name":"--mode","shortcut":"-m|-M","accept_value":true,"is_value_required":false,"is_multiple":false,"description":"Mode","default":"a\tb"},
+     "force":{"name":"--force","shortcut":"","accept_value":false,"is_value_required":false,"is_multiple":false,"description":"Force","default":false},
+     "path":{"name":"--path","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":true,"description":"Paths","default":[]},
+     "step":{"name":"--step","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"Step","default":5},
+     "on":{"name":"--on","shortcut":"","accept_value":true,"is_value_required":false,"is_multiple":false,"description":"On","default":true}
+   }}},
+ {"name":"schedule:finish","description":"Finish","usage":["schedule:finish <id>"],"hidden":true,"definition":{"arguments":[],"options":[]}}
+]}

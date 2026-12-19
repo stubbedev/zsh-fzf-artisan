@@ -1,0 +1,415 @@
+package catalog
+
+import (
+	"bytes"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/stubbedev/php-parser-go/ast"
+
+	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+)
+
+const (
+	envPrefix         = ".env."
+	migrationsDir     = "database/migrations"
+	seedersDir        = "database/seeders"
+	modelsDir         = "app/Models"
+	providersDir      = "app/Providers"
+	eventsDir         = "app/Events"
+	configDir         = "config"
+	testsDir          = "tests"
+	routesDir         = "routes"
+	consoleRoutes     = "console.php"
+	frameworkPackage  = "laravel/framework"
+	serviceProvider   = "ServiceProvider.php"
+	publishesNeedle   = "publishes"
+	schemaCreate      = "Schema::create("
+	testsuiteTag      = "<testsuite "
+	testsuiteNameAttr = `name="`
+)
+
+var (
+	phpunitFiles   = []string{"phpunit.xml", "phpunit.xml.dist", "phpunit.dist.xml"}
+	ignoredEnvs    = []string{"example", "backup", "bak", "dist"}
+	configSections = []struct {
+		set  Set
+		file string
+		key  string
+	}{
+		{QueueConnections, "config/queue.php", "connections"},
+		{DatabaseConnections, "config/database.php", "connections"},
+		{Stores, "config/cache.php", "stores"},
+		{Disks, "config/filesystems.php", "disks"},
+		{Guards, "config/auth.php", "guards"},
+		{PasswordBrokers, "config/auth.php", "passwords"},
+	}
+)
+
+type Inputs struct {
+	Project  project.Project
+	Packages []autoload.Package
+	Locator  phpsrc.Locator
+}
+
+type builder struct {
+	errs []error
+}
+
+func (b *builder) note(err error) {
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		b.errs = append(b.errs, err)
+	}
+}
+
+func (b *builder) read(path string) ([]byte, bool) {
+	data, err := os.ReadFile(path)
+	b.note(err)
+	return data, err == nil
+}
+
+func (b *builder) parse(path string, use func(*phpsrc.File)) {
+	b.note(phpsrc.Inspect(path, use))
+}
+
+func Build(in Inputs) (*Catalog, error) {
+	b := &builder{}
+	dir := in.Project.Dir
+	c := &Catalog{}
+	c[Models] = classStems(filepath.Join(dir, modelsDir))
+	c[Seeders] = classStems(filepath.Join(dir, seedersDir))
+	c[Events] = classStems(filepath.Join(dir, eventsDir))
+	c[ConfigKeys] = b.configDottedKeys(filepath.Join(dir, configDir))
+	for _, s := range configSections {
+		c[s.set] = b.configKeys(filepath.Join(dir, s.file), s.key)
+	}
+	c[Tests], c[Groups] = b.testNamesAndGroups(filepath.Join(dir, testsDir))
+	c[Migrations] = migrationPaths(filepath.Join(dir, migrationsDir))
+	c[Environments] = envNames(dir)
+	c[Tables] = b.tableNames(filepath.Join(dir, migrationsDir))
+	c[Suites] = b.testsuiteNames(dir)
+	c[RouteNames], c[RouteURIs] = b.routes(filepath.Join(dir, routesDir))
+	c[Queues] = b.queueNames(filepath.Join(dir, "config/queue.php"))
+	c[Providers], c[PublishTags] = b.providersAndTags(in)
+	c[FrameworkConfigs] = frameworkConfigs(in.Packages)
+	return c, errors.Join(b.errs...)
+}
+
+func sorted(set map[string]struct{}) []string {
+	out := make([]string, 0, len(set))
+	for v := range set {
+		if v != "" {
+			out = append(out, v)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func classStems(dir string) []string {
+	set := map[string]struct{}{}
+	project.WalkPHP(dir, func(path string) {
+		set[strings.TrimSuffix(filepath.Base(path), phpsrc.Extension)] = struct{}{}
+	})
+	return sorted(set)
+}
+
+func returnedArray(f *phpsrc.File) (ast.Array, bool) { return f.Tree.ReturnedArray() }
+
+func item(f *phpsrc.File, arr ast.Array, key string) (ast.Expr, bool) {
+	for _, it := range arr.Items().All() {
+		if k, ok := f.String(it.Key()); ok && k == key {
+			return it.Value(), true
+		}
+	}
+	return ast.Expr{}, false
+}
+
+func (b *builder) configKeys(path, key string) []string {
+	var out []string
+	b.parse(path, func(f *phpsrc.File) {
+		root, ok := returnedArray(f)
+		if !ok {
+			return
+		}
+		value, ok := item(f, root, key)
+		inner, isArray := ast.As[ast.Array](value)
+		if !ok || !isArray {
+			return
+		}
+		for _, it := range inner.Items().All() {
+			if k, ok := f.String(it.Key()); ok {
+				out = append(out, k)
+			}
+		}
+	})
+	return out
+}
+
+func (b *builder) configDottedKeys(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	set := map[string]struct{}{}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, phpsrc.Extension) {
+			continue
+		}
+		stem := strings.TrimSuffix(name, phpsrc.Extension)
+		set[stem] = struct{}{}
+		b.parse(filepath.Join(dir, name), func(f *phpsrc.File) {
+			if root, ok := returnedArray(f); ok {
+				dotted(f, root, stem, set)
+			}
+		})
+	}
+	return sorted(set)
+}
+
+func dotted(f *phpsrc.File, arr ast.Array, prefix string, out map[string]struct{}) {
+	for _, it := range arr.Items().All() {
+		k, ok := f.String(it.Key())
+		if !ok {
+			continue
+		}
+		key := prefix + "." + k
+		out[key] = struct{}{}
+		if inner, ok := ast.As[ast.Array](it.Value()); ok {
+			dotted(f, inner, key, out)
+		}
+	}
+}
+
+func migrationPaths(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), phpsrc.Extension) {
+			out = append(out, migrationsDir+"/"+e.Name())
+		}
+	}
+	return out
+}
+
+func envNames(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	set := map[string]struct{}{}
+	for _, e := range entries {
+		rest, ok := strings.CutPrefix(e.Name(), envPrefix)
+		if !ok || rest == "" || strings.Contains(rest, ".") || slices.Contains(ignoredEnvs, rest) {
+			continue
+		}
+		set[rest] = struct{}{}
+	}
+	return sorted(set)
+}
+
+func quotedAfter(src, needle string, out map[string]struct{}) {
+	for {
+		i := strings.Index(src, needle)
+		if i < 0 {
+			return
+		}
+		src = strings.TrimLeft(src[i+len(needle):], " \t\r\n")
+		if len(src) == 0 || (src[0] != '\'' && src[0] != '"') {
+			continue
+		}
+		if end := strings.IndexByte(src[1:], src[0]); end > 0 {
+			out[src[1:1+end]] = struct{}{}
+		}
+	}
+}
+
+func (b *builder) tableNames(dir string) []string {
+	set := map[string]struct{}{}
+	project.WalkPHP(dir, func(path string) {
+		if data, ok := b.read(path); ok {
+			quotedAfter(string(data), schemaCreate, set)
+		}
+	})
+	return sorted(set)
+}
+
+func (b *builder) testsuiteNames(dir string) []string {
+	set := map[string]struct{}{}
+	for _, name := range phpunitFiles {
+		data, ok := b.read(filepath.Join(dir, name))
+		if !ok {
+			continue
+		}
+		src := string(data)
+		for {
+			i := strings.Index(src, testsuiteTag)
+			if i < 0 {
+				break
+			}
+			src = src[i+len(testsuiteTag):]
+			tag := src
+			if end := strings.IndexByte(tag, '>'); end >= 0 {
+				tag = tag[:end]
+			}
+			if j := strings.Index(tag, testsuiteNameAttr); j >= 0 {
+				rest := tag[j+len(testsuiteNameAttr):]
+				if end := strings.IndexByte(rest, '"'); end > 0 {
+					set[rest[:end]] = struct{}{}
+				}
+			}
+		}
+	}
+	return sorted(set)
+}
+
+func (b *builder) queueNames(path string) []string {
+	set := map[string]struct{}{}
+	b.parse(path, func(f *phpsrc.File) {
+		root, ok := returnedArray(f)
+		if !ok {
+			return
+		}
+		conns, ok := item(f, root, "connections")
+		arr, isArray := ast.As[ast.Array](conns)
+		if !ok || !isArray {
+			return
+		}
+		for _, conn := range arr.Items().All() {
+			fields, ok := ast.As[ast.Array](conn.Value())
+			if !ok {
+				continue
+			}
+			if q, ok := item(f, fields, "queue"); ok {
+				if v, ok := stringOrEnvDefault(f, q); ok {
+					set[v] = struct{}{}
+				}
+			}
+		}
+	})
+	return sorted(set)
+}
+
+func stringOrEnvDefault(f *phpsrc.File, e ast.Expr) (string, bool) {
+	if s, ok := f.String(e); ok {
+		return s, true
+	}
+	call, ok := ast.As[ast.Call](e)
+	if !ok || f.Function(call) != "env" {
+		return "", false
+	}
+	return f.String(f.Arg(call.Args(), 1, "default"))
+}
+
+func frameworkConfigs(packages []autoload.Package) []string {
+	for _, p := range packages {
+		if p.Name != frameworkPackage {
+			continue
+		}
+		entries, err := os.ReadDir(filepath.Join(p.Dir, configDir))
+		if err != nil {
+			return nil
+		}
+		var out []string
+		for _, e := range entries {
+			if !e.IsDir() && strings.HasSuffix(e.Name(), phpsrc.Extension) {
+				out = append(out, strings.TrimSuffix(e.Name(), phpsrc.Extension))
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func (b *builder) providersAndTags(in Inputs) ([]string, []string) {
+	providers := map[string]struct{}{}
+	tags := map[string]struct{}{}
+	scan := func(path string) {
+		data, ok := b.read(path)
+		if !ok || !bytes.Contains(data, []byte(publishesNeedle)) {
+			return
+		}
+		b.parse(path, func(f *phpsrc.File) { publishTags(f, tags) })
+	}
+	project.WalkPHP(filepath.Join(in.Project.Dir, providersDir), func(path string) {
+		b.parse(path, func(f *phpsrc.File) {
+			for _, c := range f.ClassLikes() {
+				providers[c.Name] = struct{}{}
+			}
+		})
+		scan(path)
+	})
+	for _, p := range in.Packages {
+		for _, provider := range p.Providers {
+			providers[strings.TrimPrefix(provider, `\`)] = struct{}{}
+			if path := in.Locator.Locate(provider); path != "" {
+				scan(path)
+			}
+		}
+		if p.Name == frameworkPackage {
+			project.WalkPHP(p.Dir, func(path string) {
+				if strings.HasSuffix(path, serviceProvider) {
+					scan(path)
+				}
+			})
+		}
+	}
+	return sorted(providers), sorted(tags)
+}
+
+func publishTags(f *phpsrc.File, out map[string]struct{}) {
+	ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
+		call, ok := ast.As[ast.MethodCall](n)
+		if !ok {
+			return true
+		}
+		name := strings.ToLower(f.Identifier(call.Name()))
+		if !strings.HasPrefix(name, publishesNeedle) {
+			return true
+		}
+		groups := f.Arg(call.Args(), 1, "groups")
+		if s, ok := f.String(groups); ok {
+			out[s] = struct{}{}
+		}
+		if arr, ok := ast.As[ast.Array](groups); ok {
+			for _, it := range arr.Items().All() {
+				if s, ok := f.String(it.Value()); ok {
+					out[s] = struct{}{}
+				}
+			}
+		}
+		return true
+	})
+}
+
+func (b *builder) routes(dir string) ([]string, []string) {
+	names := map[string]struct{}{}
+	uris := map[string]struct{}{}
+	project.WalkPHP(dir, func(path string) {
+		if filepath.Base(path) == consoleRoutes {
+			return
+		}
+		b.parse(path, func(f *phpsrc.File) {
+			r := routeScan{f: f, names: names, uris: uris}
+			for s := range f.Tree.Program().TopLevel() {
+				r.stmt(s.Node(), "", "")
+			}
+		})
+	})
+	for n := range names {
+		if strings.HasSuffix(n, ".") {
+			delete(names, n)
+		}
+	}
+	return sorted(names), sorted(uris)
+}

@@ -1,0 +1,7 @@
+{"commands":[
+ {"name":"app:sync","description":"Sync from php","usage":["app:sync"],"definition":{
+   "arguments":{"source":{"name":"source","is_required":true,"is_array":false,"description":"","default":null}},
+   "options":{"store":{"name":"--store","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"","default":null}}}},
+ {"name":"queue:retry","description":"Retry","usage":["queue:retry"],"definition":{
+   "arguments":{"id":{"name":"id","is_required":false,"is_array":true,"description":"","default":[]}},"options":[]}}
+]}

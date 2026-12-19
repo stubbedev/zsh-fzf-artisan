@@ -1,15 +1,31 @@
 {
-  perSystem = { pkgs, ... }: {
+  perSystem = {
+    pkgs,
+    self',
+    ...
+  }: {
     devShells.default = pkgs.mkShell {
+      inputsFrom = [self'.packages.default];
+
       packages = with pkgs; [
-        cargo
-        rustc
-        rustfmt
-        clippy
+        gopls
+        golangci-lint
+        delve
         just
+        git
+        gh
+        zsh
+        fish
+        php
+        phpPackages.composer
       ];
+
+      env = {
+        CGO_ENABLED = 0;
+        GOTOOLCHAIN = "local";
+      };
     };
 
-    formatter = pkgs.nixpkgs-fmt;
+    formatter = pkgs.alejandra;
   };
 }

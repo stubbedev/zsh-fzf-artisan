@@ -1,0 +1,168 @@
+package engine_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/engine"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+)
+
+type fakePHP struct {
+	mu    sync.Mutex
+	list  []byte
+	err   error
+	calls []string
+}
+
+func (f *fakePHP) Run(_ context.Context, _ project.Project, args ...string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, strings.Join(args, " "))
+	if f.err != nil {
+		return nil, f.err
+	}
+	if args[0] == "_complete" {
+		return []byte("7\n8\n"), nil
+	}
+	return f.list, nil
+}
+
+func (f *fakePHP) count() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
+
+type harness struct {
+	engine  *engine.Engine
+	php     *fakePHP
+	spawned [][]string
+	dir     string
+}
+
+func newHarness(t *testing.T, phpErr error, native bool) *harness {
+	t.Helper()
+	list, err := os.ReadFile("testdata/list.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.Abs("testdata/project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &harness{php: &fakePHP{list: list, err: phpErr}, dir: dir}
+	h.engine = engine.New(engine.Config{
+		Cache:   cache.Dir(t.TempDir()),
+		Version: "test",
+		PHP:     h.php,
+		Native:  native,
+		Now:     time.Now,
+		Spawn: func(args []string) error {
+			h.spawned = append(h.spawned, args)
+			return nil
+		},
+	})
+	return h
+}
+
+func (h *harness) complete(t *testing.T, current int, words ...string) string {
+	t.Helper()
+	out, err := h.engine.Complete(h.dir, complete.Request{Words: words, Current: current})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
+}
+
+func TestColdTabServesStaticDefinitionsWithoutPHP(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil, false)
+	if got, want := h.complete(t, 2, "artisan", ""), "Artisan Command\napp:sync\t\n"; got != want {
+		t.Errorf("commands = %q, want %q", got, want)
+	}
+	got := h.complete(t, 3, "artisan", "app:sync", "")
+	if want := "Artisan Args\ngithub\t<source> value\ngitlab\t<source> value\n--store=\t [optional value]\n"; got != want {
+		t.Errorf("args = %q, want %q", got, want)
+	}
+	if got := h.complete(t, 3, "artisan", "app:sync", "--store="); !strings.Contains(got, "--store=redis") {
+		t.Errorf("catalog values missing: %q", got)
+	}
+	if h.php.count() != 0 {
+		t.Errorf("foreground ran php: %v", h.php.calls)
+	}
+	if len(h.spawned) != 1 || h.spawned[0][0] != engine.CommandRefresh {
+		t.Errorf("spawned %v, want one refresh", h.spawned)
+	}
+}
+
+func TestRefreshUsesPHPThenServesWithoutIt(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil, false)
+	if err := h.engine.Refresh(h.dir); err != nil {
+		t.Fatal(err)
+	}
+	if h.php.count() != 1 {
+		t.Fatalf("php calls %v, want one list", h.php.calls)
+	}
+	if got, want := h.complete(t, 2, "artisan", ""), "Artisan Command\napp:sync\tSync from php\nqueue:retry\tRetry\n"; got != want {
+		t.Errorf("commands = %q, want %q", got, want)
+	}
+	if got := h.complete(t, 3, "artisan", "app:sync", ""); !strings.Contains(got, "github\t<source> value") {
+		t.Errorf("source values missing after refresh: %q", got)
+	}
+	if err := h.engine.Refresh(h.dir); err != nil {
+		t.Fatal(err)
+	}
+	if h.php.count() != 1 {
+		t.Errorf("a fresh snapshot re-ran php: %v", h.php.calls)
+	}
+}
+
+func TestRefreshFallsBackToStaticWhenPHPFails(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, errors.New("php: command not found"), false)
+	if err := h.engine.Refresh(h.dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := h.complete(t, 2, "artisan", ""), "Artisan Command\napp:sync\t\n"; got != want {
+		t.Errorf("commands = %q, want %q", got, want)
+	}
+}
+
+func TestNativeValuesAreCached(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil, true)
+	if err := h.engine.Refresh(h.dir); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if got, want := h.complete(t, 3, "artisan", "queue:retry", ""), "Artisan Args\n7\t<id> value\n8\t<id> value\n"; got != want {
+			t.Errorf("native = %q, want %q", got, want)
+		}
+	}
+	if h.php.count() != 2 {
+		t.Errorf("php calls %v, want list then one _complete", h.php.calls)
+	}
+}
+
+func TestUnknownCommandOffersItsNamespace(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil, false)
+	if got, want := h.complete(t, 3, "artisan", "app", ""), "Artisan Namespace\napp:sync\t\n"; got != want {
+		t.Errorf("namespace = %q, want %q", got, want)
+	}
+}

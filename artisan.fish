@@ -28,8 +28,7 @@ end
 
 function __artisan_bin --description 'echo path of the artisan-comp binary'
     for c in $ARTISAN_CACHE_DIR/bin/artisan-comp \
-        $__artisan_plugin_dir/bin/artisan-comp \
-        $__artisan_plugin_dir/target/release/artisan-comp
+        $__artisan_plugin_dir/bin/artisan-comp
         if test -x $c
             echo $c
             return 0

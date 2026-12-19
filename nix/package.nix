@@ -1,46 +1,42 @@
-{
-  perSystem = { config, lib, pkgs, ... }:
-    let
-      crate = (lib.importTOML ../Cargo.toml).package;
-      artisan-comp = config.packages.artisan-comp;
-    in
-    {
-      packages = {
-        artisan-comp = pkgs.rustPlatform.buildRustPackage {
-          pname = crate.name;
-          inherit (crate) version;
+{self, ...}: {
+  perSystem = {
+    inputs',
+    lib,
+    pkgs,
+    ...
+  }: {
+    packages.default = (pkgs.buildGoModule.override {go = inputs'.devtools.packages.go;}) {
+      pname = "artisan-comp";
+      version = lib.strings.trim (builtins.readFile ../VERSION);
 
-          src = lib.fileset.toSource {
-            root = ../.;
-            fileset = lib.fileset.difference (lib.fileset.gitTracked ../.) (
-              lib.fileset.unions [
-                ../flake.nix
-                ../flake.lock
-                ../nix
-              ]
-            );
-          };
-
-          # Vendors deps straight from the committed Cargo.lock, so there is no
-          # separate hash to bump — `cargo update` + commit is the only step.
-          cargoLock.lockFile = ../Cargo.lock;
-
-          meta = {
-            inherit (crate) description;
-            homepage = "https://github.com/stubbedev/zsh-fzf-artisan";
-            license = lib.licenses.mit;
-            mainProgram = crate.name;
-            platforms = lib.platforms.unix;
-          };
-        };
-        default = artisan-comp;
+      src = lib.fileset.toSource {
+        root = ../.;
+        fileset = lib.fileset.difference (lib.fileset.gitTracked ../.) (
+          lib.fileset.unions [
+            ../flake.nix
+            ../flake.lock
+            ../nix
+          ]
+        );
       };
 
-      apps.default = {
-        type = "app";
-        program = lib.getExe artisan-comp;
-      };
+      vendorHash = "sha256-hzcCBheRD0VFsYa96lPrj3IGyCnWNCG9oTn7+MKnnS0=";
 
-      checks.build = artisan-comp;
+      subPackages = ["cmd/artisan-comp"];
+
+      env.CGO_ENABLED = 0;
+
+      ldflags = ["-s" "-w"];
+
+      doCheck = true;
+
+      meta = {
+        description = "Completion engine for zsh-fzf-artisan";
+        homepage = "https://github.com/stubbedev/zsh-fzf-artisan";
+        license = lib.licenses.mit;
+        mainProgram = "artisan-comp";
+        platforms = lib.platforms.unix;
+      };
     };
+  };
 }

@@ -1,0 +1,116 @@
+package snapshot
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"strconv"
+)
+
+type Origin uint8
+
+const (
+	OriginProvisional Origin = iota
+	OriginStatic
+	OriginPHP
+)
+
+var originNames = [...]string{OriginProvisional: "static, php not tried yet", OriginStatic: "static, php failed", OriginPHP: "php"}
+
+func (o Origin) String() string { return originNames[o] }
+
+func originOf(n int64) (Origin, bool) {
+	for o := range Origin(len(originNames)) {
+		if int64(o) == n {
+			return o, true
+		}
+	}
+	return 0, false
+}
+
+const (
+	magic     = "artisan-comp-snapshot-2"
+	sections  = 4
+	fieldsLen = 1 + 1 + 3 + sections
+
+	errField = "%w: %w"
+)
+
+var ErrCorrupt = errors.New("corrupt snapshot")
+
+type Snapshot struct {
+	Origin    Origin
+	DefsAt    int64
+	ValuesAt  int64
+	CatalogAt int64
+	Commands  []byte
+	Defs      []byte
+	Values    []byte
+	Catalog   []byte
+}
+
+func (s *Snapshot) HasDefs() bool    { return s.DefsAt != 0 }
+func (s *Snapshot) HasValues() bool  { return s.ValuesAt != 0 }
+func (s *Snapshot) HasCatalog() bool { return s.CatalogAt != 0 }
+
+func (s *Snapshot) Encode() []byte {
+	parts := [sections][]byte{s.Commands, s.Defs, s.Values, s.Catalog}
+	var b bytes.Buffer
+	size := len(magic) + 128
+	for _, p := range parts {
+		size += len(p)
+	}
+	b.Grow(size)
+	b.WriteString(magic)
+	for _, n := range []int64{int64(s.Origin), s.DefsAt, s.ValuesAt, s.CatalogAt} {
+		b.WriteByte(' ')
+		b.WriteString(strconv.FormatInt(n, 10))
+	}
+	for _, p := range parts {
+		b.WriteByte(' ')
+		b.WriteString(strconv.Itoa(len(p)))
+	}
+	b.WriteByte('\n')
+	for _, p := range parts {
+		b.Write(p)
+	}
+	return b.Bytes()
+}
+
+func Decode(data []byte) (Snapshot, error) {
+	header, body, ok := bytes.Cut(data, []byte{'\n'})
+	if !ok {
+		return Snapshot{}, ErrCorrupt
+	}
+	fields := bytes.Fields(header)
+	if len(fields) != fieldsLen || string(fields[0]) != magic {
+		return Snapshot{}, ErrCorrupt
+	}
+	var nums [fieldsLen - 1]int64
+	for i, f := range fields[1:] {
+		n, err := strconv.ParseInt(string(f), 10, 64)
+		if err != nil {
+			return Snapshot{}, fmt.Errorf(errField, ErrCorrupt, err)
+		}
+		if n < 0 {
+			return Snapshot{}, ErrCorrupt
+		}
+		nums[i] = n
+	}
+	var parts [sections][]byte
+	for i := range parts {
+		n := nums[4+i]
+		if int64(len(body)) < n {
+			return Snapshot{}, ErrCorrupt
+		}
+		parts[i], body = body[:n:n], body[n:]
+	}
+	origin, ok := originOf(nums[0])
+	if !ok {
+		return Snapshot{}, ErrCorrupt
+	}
+	return Snapshot{
+		Origin: origin, DefsAt: nums[1], ValuesAt: nums[2], CatalogAt: nums[3],
+		Commands: parts[0], Defs: parts[1], Values: parts[2], Catalog: parts[3],
+	}, nil
+}

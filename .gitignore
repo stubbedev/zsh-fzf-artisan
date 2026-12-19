@@ -1,4 +1,5 @@
-/target
 /bin
-
-.direnv/
+/result
+*.test
+/.direnv
+*.prof

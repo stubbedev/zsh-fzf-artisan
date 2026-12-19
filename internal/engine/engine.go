@@ -1,0 +1,458 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/discover"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/freshness"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/snapshot"
+)
+
+const (
+	RefreshInterval = 3 * time.Second
+	StaticRetry     = 5 * time.Minute
+	NativeTTL       = 60 * time.Second
+	ListTimeout     = 60 * time.Second
+	NativeTimeout   = 20 * time.Second
+
+	errNoCommand = "no command word to complete arguments for"
+	errLoad      = "reading snapshot %s: %w"
+	errSources   = "reading %s: %w"
+)
+
+type Spawner func(args []string) error
+
+type Config struct {
+	Cache   cache.Dir
+	Version string
+	PHP     php.Runner
+	Native  bool
+	Now     func() time.Time
+	Spawn   Spawner
+}
+
+type Engine struct{ cfg Config }
+
+func New(cfg Config) *Engine { return &Engine{cfg: cfg} }
+
+type session struct {
+	e        *Engine
+	project  project.Project
+	cache    cache.Project
+	snap     snapshot.Snapshot
+	ws       *workspace
+	warnings []error
+}
+
+func (s *session) warn(err error) {
+	if err != nil {
+		s.warnings = append(s.warnings, err)
+	}
+}
+
+func (e *Engine) open(cwd string) (*session, error) {
+	p, err := project.Find(cwd)
+	if err != nil {
+		return nil, err
+	}
+	s := &session{e: e, project: p, cache: e.cfg.Cache.Project(p.Dir, e.cfg.Version)}
+	data, err := os.ReadFile(s.cache.Path(cache.SuffixSnapshot))
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return nil, fmt.Errorf(errLoad, s.cache.Path(cache.SuffixSnapshot), err)
+	default:
+		if snap, err := snapshot.Decode(data); err == nil {
+			s.snap = snap
+		}
+	}
+	return s, nil
+}
+
+func (s *session) save() error {
+	if err := s.e.cfg.Cache.Ensure(); err != nil {
+		return err
+	}
+	return cache.WriteAtomic(s.cache.Path(cache.SuffixSnapshot), s.snap.Encode())
+}
+
+func (s *session) close() {
+	if s.ws != nil {
+		s.warn(s.ws.lib.Close())
+	}
+}
+
+type workspace struct {
+	autoload *autoload.Autoload
+	packages []autoload.Package
+	lib      *phpsrc.Library
+}
+
+func (s *session) workspace() (*workspace, error) {
+	if s.ws != nil {
+		return s.ws, nil
+	}
+	a, err := autoload.Load(s.project.Dir)
+	if err != nil {
+		return nil, err
+	}
+	packages, err := a.Packages()
+	if err != nil {
+		return nil, err
+	}
+	s.ws = &workspace{autoload: a, packages: packages, lib: phpsrc.NewLibrary(a)}
+	return s.ws, nil
+}
+
+func (e *Engine) Complete(cwd string, req complete.Request) ([]byte, error) {
+	s, err := e.open(cwd)
+	if err != nil {
+		return nil, err
+	}
+	out, err := s.complete(req)
+	if err != nil {
+		return nil, errors.Join(err, s.closeWarnings())
+	}
+	s.warn(e.maybeRefresh(s, cwd, req))
+	return out, s.closeWarnings()
+}
+
+func (s *session) closeWarnings() error {
+	s.close()
+	return errors.Join(s.warnings...)
+}
+
+func (s *session) complete(req complete.Request) ([]byte, error) {
+	dirty := false
+	if !s.snap.HasDefs() {
+		if err := s.staticDefs(); err != nil {
+			return nil, err
+		}
+		dirty = true
+	}
+	defer func() {
+		if dirty {
+			s.warn(s.save())
+		}
+	}()
+	if req.Current <= 2 {
+		return s.snap.Commands, nil
+	}
+	name := req.Command()
+	if name == "" {
+		return nil, errors.New(errNoCommand)
+	}
+	cmd, found := console.Lookup(s.snap.Defs, name)
+	if !found {
+		return complete.Namespace(s.snap.Commands, name), nil
+	}
+	if !s.snap.HasValues() {
+		if err := s.values(); err != nil {
+			return nil, err
+		}
+		dirty = true
+	}
+	if !s.snap.HasCatalog() {
+		if err := s.catalog(); err != nil {
+			return nil, err
+		}
+		dirty = true
+	}
+	return complete.Args(req, &cmd, &valueSource{s: s, command: cmd.Name, req: req}), nil
+}
+
+type valueSource struct {
+	s       *session
+	command string
+	req     complete.Request
+}
+
+func (v *valueSource) Static(ref console.Ref) []string {
+	out := extract.Lookup(v.s.snap.Values, v.command, ref)
+	set, ok := catalog.For(v.command, ref)
+	if !ok {
+		return out
+	}
+	for _, value := range catalog.Values(v.s.snap.Catalog, set) {
+		if !slices.Contains(out, value) {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func (v *valueSource) Native(key string) []string {
+	e := v.s.e
+	if !e.cfg.Native {
+		return nil
+	}
+	path := v.s.cache.NativePath(v.command, key)
+	if t, ok := cache.ModTime(path); ok && e.cfg.Now().Sub(t) < NativeTTL {
+		if data, err := os.ReadFile(path); err == nil {
+			return lines(data)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), NativeTimeout)
+	defer cancel()
+	values, err := php.Complete(ctx, e.cfg.PHP, v.s.project, v.req.Words, v.req.Current)
+	if err != nil {
+		return nil
+	}
+	var b []byte
+	for _, value := range values {
+		b = append(b, value...)
+		b = append(b, '\n')
+	}
+	v.s.warn(e.cfg.Cache.Ensure())
+	v.s.warn(cache.WriteAtomic(path, b))
+	return values
+}
+
+func lines(data []byte) []string {
+	var out []string
+	for len(data) > 0 {
+		line, rest, _ := bytes.Cut(data, []byte{'\n'})
+		data = rest
+		if len(line) > 0 {
+			out = append(out, string(line))
+		}
+	}
+	return out
+}
+
+func (e *Engine) maybeRefresh(s *session, cwd string, req complete.Request) error {
+	stamp := s.cache.Path(cache.SuffixRefresh)
+	now := e.cfg.Now()
+	if t, ok := cache.ModTime(stamp); ok && now.Sub(t) < RefreshInterval && now.Sub(t) >= 0 {
+		return nil
+	}
+	if err := e.cfg.Cache.Ensure(); err != nil {
+		return err
+	}
+	if err := cache.Touch(stamp, now); err != nil {
+		return err
+	}
+	args := []string{CommandRefresh, FlagCwd, cwd, FlagCurrent, strconv.Itoa(req.Current), FlagWords}
+	return e.cfg.Spawn(append(args, req.Words...))
+}
+
+const (
+	CommandRefresh = "refresh"
+	FlagCwd        = "--cwd"
+	FlagCurrent    = "--current"
+	FlagWords      = "--"
+)
+
+func (s *session) discover() (discover.Result, error) {
+	ws, err := s.workspace()
+	if err != nil {
+		return discover.Result{}, err
+	}
+	return discover.Discover(discover.Inputs{Project: s.project, Packages: ws.packages, Library: ws.lib}), nil
+}
+
+func (s *session) staticDefs() error {
+	result, err := s.discover()
+	if err != nil {
+		return err
+	}
+	if err := s.saveSources(result.Sources); err != nil {
+		return err
+	}
+	s.setDefs(result.Commands, snapshot.OriginProvisional, s.e.cfg.Now())
+	return nil
+}
+
+func (s *session) setDefs(commands []console.Command, origin snapshot.Origin, at time.Time) {
+	s.snap.Origin = origin
+	s.snap.Defs = console.Encode(commands)
+	s.snap.Commands = complete.Commands(commands)
+	s.snap.DefsAt = at.UnixNano()
+}
+
+func (s *session) values() error {
+	sources, err := s.loadSources()
+	if err != nil {
+		return err
+	}
+	ws, err := s.workspace()
+	if err != nil {
+		return err
+	}
+	start := s.e.cfg.Now()
+	lib := phpsrc.NewLibrary(ws.autoload)
+	defer func() { s.warn(lib.Close()) }()
+	names := make([]string, 0, len(sources))
+	for name := range sources {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	var out []byte
+	for _, name := range names {
+		out = extract.Extract(lib, sources[name]).AppendEncoded(out, name)
+	}
+	deps := lib.Deps()
+	slices.Sort(deps)
+	if err := cache.WriteAtomic(s.cache.Path(cache.SuffixDeps), freshness.Stamp(slices.Compact(deps))); err != nil {
+		return err
+	}
+	s.snap.Values = out
+	s.snap.ValuesAt = start.UnixNano()
+	return nil
+}
+
+func (s *session) catalog() error {
+	ws, err := s.workspace()
+	if err != nil {
+		return err
+	}
+	start := s.e.cfg.Now()
+	c, err := catalog.Build(catalog.Inputs{Project: s.project, Packages: ws.packages, Locator: ws.autoload})
+	s.warn(err)
+	s.snap.Catalog = c.Encode()
+	s.snap.CatalogAt = start.UnixNano()
+	return nil
+}
+
+func (e *Engine) Refresh(cwd string) error {
+	s, err := e.open(cwd)
+	if err != nil {
+		return err
+	}
+	if err := e.cfg.Cache.Ensure(); err != nil {
+		return errors.Join(err, s.closeWarnings())
+	}
+	unlock, err := lock(s.cache.Path(cache.SuffixLock))
+	if err != nil {
+		return errors.Join(err, s.closeWarnings())
+	}
+	err = s.refreshLocked()
+	return errors.Join(err, unlock(), e.cfg.Cache.Prune(e.cfg.Now()), s.closeWarnings())
+}
+
+func (s *session) refreshLocked() error {
+	if err := s.reopen(); err != nil {
+		return err
+	}
+	changed, err := s.refresh()
+	if err != nil || !changed {
+		return err
+	}
+	return s.save()
+}
+
+func (s *session) reopen() error {
+	data, err := os.ReadFile(s.cache.Path(cache.SuffixSnapshot))
+	if errors.Is(err, fs.ErrNotExist) {
+		s.snap = snapshot.Snapshot{}
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf(errLoad, s.cache.Path(cache.SuffixSnapshot), err)
+	}
+	snap, err := snapshot.Decode(data)
+	if err != nil {
+		snap = snapshot.Snapshot{}
+	}
+	s.snap = snap
+	return nil
+}
+
+func (s *session) refresh() (bool, error) {
+	now := s.e.cfg.Now()
+	defsStale := s.defsStale(now)
+	if defsStale {
+		if err := s.fullDefs(now); err != nil {
+			return false, err
+		}
+	}
+	valuesStale := defsStale || !s.snap.HasValues() || s.depsChanged()
+	if valuesStale {
+		if err := s.values(); err != nil {
+			return false, err
+		}
+	}
+	catalogStale := !s.snap.HasCatalog() || freshness.CatalogSources(s.project).UnixNano() > s.snap.CatalogAt
+	if catalogStale {
+		if err := s.catalog(); err != nil {
+			return false, err
+		}
+	}
+	return defsStale || valuesStale || catalogStale, nil
+}
+
+func (s *session) defsStale(now time.Time) bool {
+	switch {
+	case !s.snap.HasDefs(), s.snap.Origin == snapshot.OriginProvisional:
+		return true
+	case s.snap.Origin == snapshot.OriginStatic && now.Sub(time.Unix(0, s.snap.DefsAt)) > StaticRetry:
+		return true
+	}
+	return freshness.CommandSources(s.project).UnixNano() > s.snap.DefsAt
+}
+
+func (s *session) depsChanged() bool {
+	data, err := os.ReadFile(s.cache.Path(cache.SuffixDeps))
+	return err != nil || freshness.Changed(data)
+}
+
+func (s *session) fullDefs(now time.Time) error {
+	result, err := s.discover()
+	if err != nil {
+		return err
+	}
+	if err := s.saveSources(result.Sources); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), ListTimeout)
+	defer cancel()
+	out, err := php.List(ctx, s.e.cfg.PHP, s.project)
+	if err == nil {
+		if commands, err := console.DecodeList(out); err == nil && len(commands) > 0 {
+			s.setDefs(commands, snapshot.OriginPHP, now)
+			return nil
+		}
+	}
+	s.setDefs(result.Commands, snapshot.OriginStatic, now)
+	return nil
+}
+
+func (s *session) saveSources(sources map[string][]extract.Source) error {
+	if err := s.e.cfg.Cache.Ensure(); err != nil {
+		return err
+	}
+	return cache.WriteAtomic(s.cache.Path(cache.SuffixSources), extract.EncodeSources(sources))
+}
+
+func (s *session) loadSources() (map[string][]extract.Source, error) {
+	path := s.cache.Path(cache.SuffixSources)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		result, err := s.discover()
+		if err != nil {
+			return nil, err
+		}
+		return result.Sources, s.saveSources(result.Sources)
+	}
+	if err != nil {
+		return nil, fmt.Errorf(errSources, path, err)
+	}
+	return extract.DecodeSources(data), nil
+}

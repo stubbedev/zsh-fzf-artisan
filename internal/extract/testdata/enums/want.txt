@@ -1,0 +1,7 @@
+app:test	argument	source	github
+app:test	argument	source	gitlab
+app:test	argument	source	svn
+app:test	option	kind	github
+app:test	option	kind	gitlab
+app:test	option	kind	svn
+app:test	option	label	Svn
