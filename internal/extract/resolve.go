@@ -458,6 +458,14 @@ func (a *analysis) strings(c ctx, e ast.Expr) []string {
 			return nil
 		}
 		return a.guarded(at.file.Path+"::$"+name, func() []string { return a.strings(at, value) })
+	case ast.KindArrowFunction:
+		return a.strings(c, ast.Narrow[ast.ArrowFunction](e).Body())
+	case ast.KindClosure:
+		var out []string
+		for _, ret := range phpsrc.Returns(ast.Narrow[ast.Closure](e).Body().Node()) {
+			out = append(out, a.strings(c, ret)...)
+		}
+		return out
 	case ast.KindCall:
 		if v := a.enumChain(c, e, fieldValue); len(v) > 0 {
 			return v

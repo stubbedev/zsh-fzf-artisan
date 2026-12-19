@@ -1,3 +1,5 @@
+app:test	argument	count	one
+app:test	argument	count	two
 app:test	argument	host	localhost
 app:test	argument	host	0.0.0.0
 app:test	argument	host	example.test
@@ -10,3 +12,9 @@ app:test	option	format	table
 app:test	option	format	csv
 app:test	option	format	yaml
 app:test	option	log-level	debug
+app:test	option	size	s
+app:test	option	size	l
+app:test	option	suit	hearts
+app:test	option	suit	spades
+app:test	option	zone	eu
+app:test	option	zone	us

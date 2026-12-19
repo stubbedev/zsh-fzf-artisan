@@ -52,6 +52,22 @@ func TestDiscover(t *testing.T) {
 			},
 		},
 		{
+			Name: "acme:invoke", Description: "Invokable",
+			Arguments: []console.Argument{
+				{Name: "user-name", Description: "Who to greet", Required: true},
+				{Name: "title"},
+				{Name: "tags", Array: true},
+			},
+			Options: []console.Option{
+				{Name: "shout", Shortcuts: []string{"s"}, Description: "Shout it"},
+				{Name: "color"},
+				{Name: "no-color", Description: `Negate the "--color" option`},
+				{Name: "repeat", Description: "Times", Default: "1", AcceptValue: true, ValueRequired: true},
+				{Name: "only", AcceptValue: true, ValueRequired: true, Multiple: true},
+				env,
+			},
+		},
+		{
 			Name: "billing:charge", Description: "Charge customers",
 			Arguments: []console.Argument{{Name: "tier", Required: true, Description: "The tier"}},
 			Options:   []console.Option{{Name: "dry-run"}, env},
@@ -80,6 +96,7 @@ func TestDiscover(t *testing.T) {
 	path := func(rel string) string { return filepath.Join(dir, rel) }
 	wantSources := map[string][]extract.Source{
 		"acme:go":         {{Path: path("vendor/acme/pkg/src/Console/AcmeCommand.php")}},
+		"acme:invoke":     {{Path: path("vendor/acme/pkg/src/Console/InvokableCommand.php")}},
 		"billing:charge":  {{Path: path("app/Billing/Console/Commands/ChargeCommand.php")}},
 		"jobs:registered": {{Path: path("app/Jobs/RegisteredCommand.php")}},
 		"legacy:run":      {{Path: path("app/Console/Commands/Legacy.php")}, {Path: path("app/Console/Commands/BaseLegacy.php")}},

@@ -26,9 +26,10 @@ const (
 	methodGetOption     = "getoption"
 	methodPromptMissing = "promptformissingargumentsusing"
 
-	attrArgument = `Symfony\Component\Console\Attribute\Argument`
-	attrOption   = `Symfony\Component\Console\Attribute\Option`
-	attrName     = "name"
+	attrArgument        = `Symfony\Component\Console\Attribute\Argument`
+	attrOption          = `Symfony\Component\Console\Attribute\Option`
+	attrName            = "name"
+	attrSuggestedValues = "suggestedValues"
 )
 
 func Extract(lib *phpsrc.Library, sources []Source) Values {
@@ -359,6 +360,8 @@ func (a *analysis) bindParams(params ast.Nodes[ast.Param], s *scope) {
 	}
 }
 
+var attributeSuggestions = map[console.Kind]int{console.KindArgument: 2, console.KindOption: 3}
+
 func (a *analysis) bindAttributedParams(params ast.Nodes[ast.Param], s *scope) {
 	for _, p := range params.All() {
 		kind := console.KindArgument
@@ -371,31 +374,23 @@ func (a *analysis) bindAttributedParams(params ast.Nodes[ast.Param], s *scope) {
 			continue
 		}
 		variable := a.file.Text(p.Var().Node())
-		name := kebab(strings.TrimPrefix(variable, phpsrc.VariablePrefix))
-		if v, ok := a.file.String(a.file.Arg(attr.Args(), 0, attrName)); ok && v != "" {
+		name := console.Kebab(strings.TrimPrefix(variable, phpsrc.VariablePrefix))
+		if v, ok := a.file.String(a.file.Arg(attr.Args(), 1, attrName)); ok && v != "" {
 			name = v
 		}
-		s.vars[variable] = binding{ref: console.Ref{Kind: kind, Name: name}, hasRef: true}
-	}
-}
-
-func kebab(s string) string {
-	var b strings.Builder
-	for i, r := range s {
-		if r >= 'A' && r <= 'Z' {
-			if i > 0 {
-				b.WriteByte('-')
+		r := console.Ref{Kind: kind, Name: name}
+		s.vars[variable] = binding{ref: r, hasRef: true}
+		if !a.collect {
+			continue
+		}
+		here := a.here()
+		a.emit(r, a.strings(here, a.file.Arg(attr.Args(), attributeSuggestions[kind], attrSuggestedValues)))
+		if class := a.typeClass(p.Type()); class != "" {
+			if enum, ok := a.classNamed(a.file, class); ok {
+				a.emit(r, a.enumValues(enum, fieldValue))
 			}
-			b.WriteRune(r + ('a' - 'A'))
-			continue
 		}
-		if r == '_' {
-			b.WriteByte('-')
-			continue
-		}
-		b.WriteRune(r)
 	}
-	return b.String()
 }
 
 func (a *analysis) assign(assign ast.Assign) {

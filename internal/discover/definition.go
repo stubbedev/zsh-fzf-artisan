@@ -28,7 +28,11 @@ const (
 	attrAliases     = `Illuminate\Console\Attributes\Aliases`
 
 	methodGetArguments = "getArguments"
-	methodGetOptions   = "getOptions"
+	methodInvoke       = "__invoke"
+
+	attrArgument     = `Symfony\Component\Console\Attribute\Argument`
+	attrOption       = `Symfony\Component\Console\Attribute\Option`
+	methodGetOptions = "getOptions"
 
 	classInputArgument = "InputArgument"
 	classInputOption   = "InputOption"
@@ -121,6 +125,68 @@ func (d *definition) read(f *phpsrc.File, c phpsrc.ClassLike) {
 	if e, ok := f.Property(c, propAliases); ok {
 		d.aliases.offer(stringList(f, e))
 	}
+	if m, ok := f.Method(c, methodInvoke); ok {
+		d.invokable(f, m)
+	}
+}
+
+func (d *definition) invokable(f *phpsrc.File, m ast.Method) {
+	for _, p := range m.Params().All() {
+		typ, nullable := paramType(f, p.Type())
+		variadic, hasDefault := p.Variadic(), !p.Default().IsNil()
+		name := console.Kebab(strings.TrimPrefix(f.Text(p.Var().Node()), phpsrc.VariablePrefix))
+		if attr, ok := f.Attribute(p.Attrs(), attrArgument); ok {
+			args := attr.Args()
+			if s, ok := f.String(f.Arg(args, 1, propName)); ok && s != "" {
+				name = s
+			}
+			desc, _ := f.String(f.Arg(args, 0, propDescription))
+			d.added = append(d.added, console.Argument{
+				Name: name, Description: console.Clean(desc),
+				Required: !hasDefault && !nullable && !variadic, Array: typ == token.TextArray || variadic,
+			})
+			continue
+		}
+		attr, ok := f.Attribute(p.Attrs(), attrOption)
+		if !ok {
+			continue
+		}
+		args := attr.Args()
+		if s, ok := f.String(f.Arg(args, 1, propName)); ok && s != "" {
+			name = s
+		}
+		desc, _ := f.String(f.Arg(args, 0, propDescription))
+		o := console.Option{Name: name, Description: console.Clean(desc)}
+		if s, ok := f.String(f.Arg(args, 2, "shortcut")); ok {
+			o.Shortcuts = console.SplitShortcuts(s)
+		}
+		switch {
+		case typ == token.TextBool:
+			d.addedOpts = append(d.addedOpts, o)
+			if b, known := boolValue(f, p.Default()); !known || b {
+				d.addedOpts = append(d.addedOpts, console.Option{Name: negationPrefix + name, Description: fmt.Sprintf(negationText, name)})
+			}
+			continue
+		case typ == token.TextArray || variadic:
+			o.AcceptValue, o.ValueRequired, o.Multiple = true, true, true
+		default:
+			o.AcceptValue, o.ValueRequired = true, true
+			o.Default = defaultText(value{f, p.Default()})
+		}
+		d.addedOpts = append(d.addedOpts, o)
+	}
+}
+
+func paramType(f *phpsrc.File, t ast.Type) (string, bool) {
+	nullable := false
+	if n, ok := ast.As[ast.NullableType](t); ok {
+		t, nullable = n.Inner(), true
+	}
+	named, ok := ast.As[ast.NamedType](t)
+	if !ok {
+		return "", nullable
+	}
+	return strings.ToLower(f.Text(named.Name().Node())), nullable
 }
 
 func stringProperty(f *phpsrc.File, c phpsrc.ClassLike, name string) (string, bool) {

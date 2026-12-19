@@ -8,6 +8,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
+use App\Enums\Suit;
 
 class Serve extends Command
 {
@@ -17,6 +18,7 @@ class Serve extends Command
             ->addArgument('host', InputArgument::OPTIONAL, 'Host', null, ['localhost', '0.0.0.0'])
             ->addOption('format', 'f', InputOption::VALUE_REQUIRED, 'Format', 'table', ['json', 'table']);
         $this->getDefinition()->addOption(new InputOption('color', null, InputOption::VALUE_REQUIRED, 'Color', null, ['red', 'blue']));
+        $this->addOption('size', null, InputOption::VALUE_REQUIRED, 'Size', null, fn () => ['s', 'l']);
     }
 
     public function complete(CompletionInput $input, CompletionSuggestions $suggestions): void
@@ -37,7 +39,14 @@ class Serve extends Command
         return 0;
     }
 
-    public function __invoke(#[Argument] string $target, #[Option(name: 'dry')] string $dryRun = 'no', #[Option] string $logLevel = 'info'): int
+    public function __invoke(
+        #[Argument] string $target,
+        #[Option(name: 'dry')] string $dryRun = 'no',
+        #[Option] string $logLevel = 'info',
+        #[Option('The zone', 'zone', null, ['eu', 'us'])] string $region = 'eu',
+        #[Argument(suggestedValues: ['one', 'two'])] string $count = 'one',
+        #[Option] ?Suit $suit = null,
+    ): int
     {
         if ($target === 'prod' || $dryRun === 'yes' || $logLevel === 'debug') {
             return 1;

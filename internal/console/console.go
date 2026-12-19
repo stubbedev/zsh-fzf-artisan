@@ -1,5 +1,7 @@
 package console
 
+import "strings"
+
 const (
 	OptionPrefix       = "--"
 	ShortcutPrefix     = "-"
@@ -68,4 +70,23 @@ func (o *Option) Flags() []string {
 		flags = append(flags, ShortcutPrefix+s)
 	}
 	return flags
+}
+
+func Kebab(s string) string {
+	var b strings.Builder
+	for i, r := range s {
+		if r >= 'A' && r <= 'Z' {
+			if i > 0 {
+				b.WriteByte('-')
+			}
+			b.WriteRune(r + ('a' - 'A'))
+			continue
+		}
+		if r == '_' {
+			b.WriteByte('-')
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }

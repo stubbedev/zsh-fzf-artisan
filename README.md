@@ -37,7 +37,7 @@ Without fzf the same candidates come through native zsh completion, filtered by 
   - values traced through variables, casts, ternaries, `trim`/`strtolower`/`Str::lower`, `explode`, `array_map`/`array_filter`/`collect()->map()` callbacks and `foreach`
   - validation rules: `'mode' => 'required|in:fast,slow'`, `Rule::in([...])`, `new In([...])`, `Rule::enum(Mode::class)`
   - prompts: `$this->option('env') ?? $this->choice('Which?', [...])`, `$this->components->choice()`, `anticipate()`, Laravel Prompts `select()`/`multiselect()`/`suggest()`, a prompt assigned to the variable when the option is missing, and `promptForMissingArgumentsUsing()`
-  - Symfony: `complete()` overrides (`mustSuggestOptionValuesFor()` + `suggestValues([...])`), `suggestedValues` of `InputOption`/`InputArgument`/`addOption()`/`addArgument()`, `$input->getOption()`, and `#[Argument]`/`#[Option]` parameters
+  - Symfony: `complete()` overrides (`mustSuggestOptionValuesFor()` + `suggestValues([...])`), `suggestedValues` of `InputOption`/`InputArgument`/`addOption()`/`addArgument()` (arrays or closures returning them), `$input->getOption()`, and invokable commands' `#[Argument]`/`#[Option]` parameters with their `suggestedValues` and backed-enum types
   - closure commands in `routes/console.php`, including their typed parameters
 - Completes well-known Laravel values by argument/option name, all parsed statically from your project:
   - model classes (`--model=`, `make:controller --parent=`), seeder classes (`db:seed --class=`, `--seeder=`), event classes (`make:listener --event=`, `event:list --event=`)
