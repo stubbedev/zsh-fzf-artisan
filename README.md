@@ -123,7 +123,7 @@ git clone https://github.com/stubbedev/zsh-fzf-artisan ~/path/to/zsh-fzf-artisan
 ln -s ~/path/to/zsh-fzf-artisan/artisan.fish ~/.config/fish/conf.d/artisan.fish
 ```
 
-Same completion engine and cache; candidates render in fish's native pager (no fzf involved). The binary is kept fresh by `update-binary.sh` in the background.
+Same completion engine and cache; candidates render in fish's native pager (no fzf involved). The binary is kept fresh by `update-binary.sh` in the background, and entering a project warms its cache as the zsh plugin does.
 
 ## Usage
 

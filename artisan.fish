@@ -55,6 +55,19 @@ function __artisan_find --description 'echo path of the nearest artisan file'
     end
 end
 
+# Build the completion cache when entering a project, so its first tab is warm.
+set -g __artisan_warmed
+function __artisan_prewarm --on-variable PWD
+    set -l bin (__artisan_bin); or return
+    set -l artisan_path (__artisan_find); or return
+    set -l root (dirname $artisan_path)
+    contains -- $root $__artisan_warmed; and return
+    set -a __artisan_warmed $root
+    $bin refresh --cwd $root >/dev/null 2>&1 &
+    disown 2>/dev/null
+end
+__artisan_prewarm
+
 function artisan --description 'Laravel artisan from anywhere in the project'
     set -l artisan_path (__artisan_find)
     if test -z "$artisan_path"

@@ -98,6 +98,13 @@ func (s *session) save() error {
 	return cache.WriteAtomic(s.cache.Path(cache.SuffixSnapshot), s.snap.Encode())
 }
 
+func (s *session) saveIfAbsent() error {
+	if _, err := os.Stat(s.cache.Path(cache.SuffixSnapshot)); !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return s.save()
+}
+
 func (s *session) close() {
 	if s.ws != nil {
 		s.warn(s.ws.lib.Close())
@@ -166,7 +173,7 @@ func (s *session) complete(req complete.Request) ([]byte, error) {
 	}
 	defer func() {
 		if dirty {
-			s.warn(s.save())
+			s.warn(s.saveIfAbsent())
 		}
 	}()
 	if req.Current <= 2 {
