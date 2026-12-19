@@ -189,21 +189,34 @@ func Values(data []byte, s Set) []string {
 	if s == HTTPMethods {
 		return httpMethods
 	}
-	var out []string
 	prefix := []byte(tags[s] + separator)
+	start := 0
 	for {
-		i := bytes.Index(data, prefix)
+		i := bytes.Index(data[start:], prefix)
 		if i < 0 {
-			return out
+			return nil
 		}
-		if i > 0 && data[i-1] != newline[0] {
-			data = data[i+1:]
-			continue
+		start += i
+		if start == 0 || data[start-1] == newline[0] {
+			break
 		}
-		value, rest, _ := bytes.Cut(data[i+len(prefix):], []byte(newline))
-		out = append(out, string(value))
-		data = rest
+		start++
 	}
+	end := start
+	for end < len(data) && bytes.HasPrefix(data[end:], prefix) {
+		next := bytes.IndexByte(data[end:], newline[0])
+		if next < 0 {
+			end = len(data)
+			break
+		}
+		end += next + 1
+	}
+	block := string(data[start:end])
+	out := make([]string, 0, strings.Count(block, newline))
+	for line := range strings.SplitSeq(strings.TrimSuffix(block, newline), newline) {
+		out = append(out, line[len(prefix):])
+	}
+	return out
 }
 
 func Counts(data []byte) map[string]int {
