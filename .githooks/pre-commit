@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-command -v gofmt >/dev/null 2>&1 || exit 0
+command -v golangci-lint >/dev/null 2>&1 || exit 0
 
-unformatted=$(gofmt -l $(git diff --cached --name-only --diff-filter=ACM -- '*.go'))
-if [ -n "$unformatted" ]; then
-    echo "pre-commit: unformatted Go files (run 'just fmt'):" >&2
-    echo "$unformatted" >&2
+if ! golangci-lint fmt --diff >/dev/null; then
+    echo "pre-commit: Go sources are not formatted (run 'just fmt')." >&2
     exit 1
 fi

@@ -229,7 +229,15 @@ The binary:
 
 ## Development
 
-Tools come from the Nix flake (`nix develop`, or `direnv allow`). `just check` runs vet, lint, the Go tests, the shell shim tests and the build; `tests/smoke.sh bin/artisan-comp path/to/laravel-app` exercises a real app.
+Tools come from the Nix flake (`nix develop`, or `direnv allow`). `just check` runs vet, lint, the Go tests, the shell shim tests and the build; `just install-hooks` enables the pre-commit format check.
+
+Against a real Laravel app:
+
+```sh
+tests/smoke.sh bin/artisan-comp path/to/app                       # completions, cold and after a refresh
+ARTISAN_PARITY_APP=path/to/app go test -run Parity ./internal/discover  # static definitions == artisan list
+ARTISAN_BENCH_APP=path/to/app just bench                          # refresh and tab benchmarks
+```
 
 ## Releasing (maintainers)
 
