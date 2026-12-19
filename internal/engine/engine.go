@@ -73,7 +73,7 @@ func (e *Engine) open(cwd string) (*session, error) {
 		return nil, err
 	}
 	s := &session{e: e, project: p, cache: e.cfg.Cache.Project(p.Dir, e.cfg.Version)}
-	data, err := os.ReadFile(s.cache.Path(cache.SuffixSnapshot))
+	data, err := readFile(s.cache.Path(cache.SuffixSnapshot))
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
