@@ -124,7 +124,7 @@ func (a *analysis) typeClass(t ast.Type) string {
 	if !ok {
 		return ""
 	}
-	r, ok := a.file.Names.Lookup(named.Name().ID())
+	r, ok := a.file.Lookup(named.Name().Node())
 	if !ok {
 		return ""
 	}

@@ -40,23 +40,23 @@ func (f *File) classLike(n ast.Node) (ClassLike, bool) {
 			abstract = abstract || m.Token() == token.Abstract
 		}
 		return ClassLike{
-			Name: f.Declared(c.Name()), Extends: f.Resolved(c.Extends()), Implements: f.names(c.Implements()),
+			Name: f.Declared(c.Name()), Extends: f.Resolved(c.Extends()), Implements: f.resolvedNames(c.Implements()),
 			Traits: f.traits(c.Members()), Abstract: abstract, Attrs: c.Attrs(), Members: c.Members(),
 		}, true
 	case ast.KindInterfaceDecl:
 		c := ast.Narrow[ast.InterfaceDecl](n)
-		return ClassLike{Name: f.Declared(c.Name()), Implements: f.names(c.Extends()), Abstract: true, Attrs: c.Attrs(), Members: c.Members()}, true
+		return ClassLike{Name: f.Declared(c.Name()), Implements: f.resolvedNames(c.Extends()), Abstract: true, Attrs: c.Attrs(), Members: c.Members()}, true
 	case ast.KindTraitDecl:
 		c := ast.Narrow[ast.TraitDecl](n)
 		return ClassLike{Name: f.Declared(c.Name()), Traits: f.traits(c.Members()), Abstract: true, Attrs: c.Attrs(), Members: c.Members()}, true
 	case ast.KindEnumDecl:
 		c := ast.Narrow[ast.EnumDecl](n)
-		return ClassLike{Name: f.Declared(c.Name()), Implements: f.names(c.Implements()), Traits: f.traits(c.Members()), Enum: true, Attrs: c.Attrs(), Members: c.Members()}, true
+		return ClassLike{Name: f.Declared(c.Name()), Implements: f.resolvedNames(c.Implements()), Traits: f.traits(c.Members()), Enum: true, Attrs: c.Attrs(), Members: c.Members()}, true
 	}
 	return ClassLike{}, false
 }
 
-func (f *File) names(list ast.Nodes[ast.Name]) []string {
+func (f *File) resolvedNames(list ast.Nodes[ast.Name]) []string {
 	out := make([]string, 0, list.Len())
 	for _, n := range list.All() {
 		out = append(out, f.Resolved(n))
@@ -68,7 +68,7 @@ func (f *File) traits(members ast.Nodes[ast.Member]) []string {
 	var out []string
 	for _, m := range members.All() {
 		if use, ok := ast.As[ast.TraitUse](m); ok {
-			out = append(out, f.names(use.Traits())...)
+			out = append(out, f.resolvedNames(use.Traits())...)
 		}
 	}
 	return out

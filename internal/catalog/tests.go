@@ -1,7 +1,12 @@
 package catalog
 
 import (
+	"errors"
+	"maps"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/stubbedev/php-parser-go/ast"
 
@@ -20,12 +25,38 @@ const (
 	pestDescribe     = "describe"
 )
 
+type testScan struct {
+	tests, groups map[string]struct{}
+	err           error
+}
+
 func (b *builder) testNamesAndGroups(dir string) ([]string, []string) {
-	tests := map[string]struct{}{}
-	groups := map[string]struct{}{}
-	project.WalkPHP(dir, func(path string) {
-		b.parse(path, func(f *phpsrc.File) { scanTests(f, tests, groups) })
-	})
+	var paths []string
+	project.WalkPHP(dir, func(path string) { paths = append(paths, path) })
+	scans := make([]testScan, min(runtime.GOMAXPROCS(0), len(paths)))
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for w := range scans {
+		scan := &scans[w]
+		scan.tests, scan.groups = map[string]struct{}{}, map[string]struct{}{}
+		wg.Go(func() {
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= len(paths) {
+					return
+				}
+				err := phpsrc.Inspect(paths[i], func(f *phpsrc.File) { scanTests(f, scan.tests, scan.groups) })
+				scan.err = errors.Join(scan.err, err)
+			}
+		})
+	}
+	wg.Wait()
+	tests, groups := map[string]struct{}{}, map[string]struct{}{}
+	for _, scan := range scans {
+		b.note(scan.err)
+		maps.Copy(tests, scan.tests)
+		maps.Copy(groups, scan.groups)
+	}
 	return sorted(tests), sorted(groups)
 }
 

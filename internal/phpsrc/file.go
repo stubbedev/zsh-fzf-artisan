@@ -33,8 +33,15 @@ type File struct {
 	Path    string
 	Src     string
 	Tree    *ast.File
-	Names   *names.Table
+	names   *names.Table
 	methods map[string]map[string]ast.Method
+}
+
+func (f *File) Lookup(n ast.Node) (names.Resolved, bool) {
+	if f.names == nil {
+		f.names = names.Resolve(f.Tree, f.Src)
+	}
+	return f.names.Lookup(n.ID())
 }
 
 func Open(path string) (*File, error) {
@@ -50,7 +57,7 @@ func Parse(path, src string) (*File, error) {
 	if err != nil {
 		return nil, fmt.Errorf(errParse, path, err)
 	}
-	return &File{Path: path, Src: src, Tree: tree, Names: names.Resolve(tree, src)}, nil
+	return &File{Path: path, Src: src, Tree: tree}, nil
 }
 
 func (f *File) Close() error { return f.Tree.Close() }
@@ -62,7 +69,7 @@ func Inspect(path string, use func(*File)) error {
 	}
 	src := string(data)
 	if err := parser.Inspect(src, token.Latest, func(tree *ast.File) {
-		use(&File{Path: path, Src: src, Tree: tree, Names: names.Resolve(tree, src)})
+		use(&File{Path: path, Src: src, Tree: tree})
 	}); err != nil {
 		return fmt.Errorf(errParse, path, err)
 	}
@@ -121,14 +128,14 @@ func (f *File) Class(e ast.Expr) string {
 		return ""
 	}
 	name := fetch.Name()
-	if r, ok := f.Names.Lookup(name.ID()); ok {
+	if r, ok := f.Lookup(name.Node()); ok {
 		return r.Name
 	}
 	return strings.ToLower(f.Text(name.Node()))
 }
 
 func (f *File) Declared(id ast.Identifier) string {
-	if r, ok := f.Names.Lookup(id.ID()); ok {
+	if r, ok := f.Lookup(id.Node()); ok {
 		return r.Name
 	}
 	return f.Text(id.Node())
@@ -138,7 +145,7 @@ func (f *File) Resolved(n ast.Name) string {
 	if n.IsNil() {
 		return ""
 	}
-	if r, ok := f.Names.Lookup(n.ID()); ok {
+	if r, ok := f.Lookup(n.Node()); ok {
 		return r.Name
 	}
 	return lexer.TrimLeadingSeparator(f.Text(n.Node()))
