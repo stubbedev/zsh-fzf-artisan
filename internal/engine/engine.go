@@ -180,37 +180,64 @@ func (s *session) complete(req complete.Request) ([]byte, error) {
 	if !found {
 		return complete.Namespace(s.snap.Commands, name), nil
 	}
+	vs := &valueSource{s: s, command: cmd.Name, req: req}
 	if !s.snap.HasValues() {
-		if err := s.values(); err != nil {
+		values, err := s.commandValues(cmd.Name)
+		if err != nil {
 			return nil, err
 		}
-		dirty = true
+		vs.values = values
 	}
-	if !s.snap.HasCatalog() {
-		if err := s.catalog(); err != nil {
-			return nil, err
-		}
-		dirty = true
+	return complete.Args(req, &cmd, vs), nil
+}
+
+func (s *session) commandValues(command string) ([]byte, error) {
+	sources, err := s.loadSources()
+	if err != nil {
+		return nil, err
 	}
-	return complete.Args(req, &cmd, &valueSource{s: s, command: cmd.Name, req: req}), nil
+	ws, err := s.workspace()
+	if err != nil {
+		return nil, err
+	}
+	return extract.Extract(ws.lib, sources[command]).AppendEncoded(nil, command), nil
 }
 
 type valueSource struct {
 	s       *session
 	command string
 	req     complete.Request
+	values  []byte
+}
+
+func (v *valueSource) catalogValues(set catalog.Set) []string {
+	if v.s.snap.HasCatalog() {
+		return catalog.Values(v.s.snap.Catalog, set)
+	}
+	ws, err := v.s.workspace()
+	if err != nil {
+		v.s.warn(err)
+		return nil
+	}
+	values, err := catalog.BuildSet(catalog.Inputs{Project: v.s.project, Packages: ws.packages, Locator: ws.autoload}, set)
+	v.s.warn(err)
+	return values
 }
 
 func (v *valueSource) Static(ref console.Ref) []string {
 	if names, ok := v.commandNames(ref); ok {
 		return names
 	}
-	out := extract.Lookup(v.s.snap.Values, v.command, ref)
+	values := v.s.snap.Values
+	if !v.s.snap.HasValues() {
+		values = v.values
+	}
+	out := extract.Lookup(values, v.command, ref)
 	set, ok := catalog.For(v.command, ref)
 	if !ok {
 		return out
 	}
-	known := catalog.Values(v.s.snap.Catalog, set)
+	known := v.catalogValues(set)
 	if len(out) == 0 {
 		return known
 	}
@@ -396,15 +423,6 @@ func (s *session) finishCatalog(done <-chan built) {
 	s.warn(b.err)
 	s.snap.Catalog = b.data
 	s.snap.CatalogAt = b.at.UnixNano()
-}
-
-func (s *session) catalog() error {
-	done, err := s.startCatalog()
-	if err != nil {
-		return err
-	}
-	s.finishCatalog(done)
-	return nil
 }
 
 func (e *Engine) Refresh(cwd string) error {

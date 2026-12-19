@@ -27,6 +27,7 @@ const (
 	testsDir          = "tests"
 	routesDir         = "routes"
 	consoleRoutes     = "console.php"
+	queueConfig       = "config/queue.php"
 	frameworkPackage  = "laravel/framework"
 	symfonyConsole    = "symfony/console"
 	completionScripts = "Resources"
@@ -81,28 +82,71 @@ func (b *builder) parse(path string, use func(*phpsrc.File)) {
 	b.note(phpsrc.Inspect(path, use))
 }
 
+type source struct {
+	sets  []Set
+	build func(b *builder, in Inputs) [][]string
+}
+
+func one(s Set, build func(b *builder, in Inputs) []string) source {
+	return source{[]Set{s}, func(b *builder, in Inputs) [][]string { return [][]string{build(b, in)} }}
+}
+
+func two(first, second Set, build func(b *builder, in Inputs) ([]string, []string)) source {
+	return source{[]Set{first, second}, func(b *builder, in Inputs) [][]string {
+		x, y := build(b, in)
+		return [][]string{x, y}
+	}}
+}
+
+func sources() []source {
+	out := []source{
+		one(Models, func(_ *builder, in Inputs) []string { return classStems(in.Project.Path(modelsDir)) }),
+		one(Seeders, func(_ *builder, in Inputs) []string { return classStems(in.Project.Path(seedersDir)) }),
+		one(Events, func(_ *builder, in Inputs) []string { return classStems(in.Project.Path(eventsDir)) }),
+		one(ConfigKeys, func(b *builder, in Inputs) []string { return b.configDottedKeys(in.Project.Path(configDir)) }),
+		two(Tests, Groups, func(b *builder, in Inputs) ([]string, []string) {
+			return b.testNamesAndGroups(in.Project.Path(testsDir))
+		}),
+		one(Migrations, func(_ *builder, in Inputs) []string { return migrationPaths(in.Project.Path(migrationsDir)) }),
+		one(Environments, func(_ *builder, in Inputs) []string { return envNames(in.Project.Dir) }),
+		one(Tables, func(b *builder, in Inputs) []string { return b.tableNames(in.Project.Path(migrationsDir)) }),
+		one(Suites, func(b *builder, in Inputs) []string { return b.testsuiteNames(in.Project.Dir) }),
+		two(RouteNames, RouteURIs, func(b *builder, in Inputs) ([]string, []string) {
+			return b.routes(in.Project.Path(routesDir))
+		}),
+		one(Queues, func(b *builder, in Inputs) []string { return b.queueNames(in.Project.Path(queueConfig)) }),
+		two(Providers, PublishTags, func(b *builder, in Inputs) ([]string, []string) { return b.providersAndTags(in) }),
+		one(FrameworkConfigs, func(_ *builder, in Inputs) []string { return frameworkConfigs(in.Packages) }),
+		one(Shells, func(_ *builder, in Inputs) []string { return completionShells(in.Packages) }),
+	}
+	for _, s := range configSections {
+		out = append(out, one(s.set, func(b *builder, in Inputs) []string { return b.configKeys(in.Project.Path(s.file), s.key) }))
+	}
+	return out
+}
+
 func Build(in Inputs) (*Catalog, error) {
 	b := &builder{}
-	dir := in.Project.Dir
 	c := &Catalog{}
-	c[Models] = classStems(filepath.Join(dir, modelsDir))
-	c[Seeders] = classStems(filepath.Join(dir, seedersDir))
-	c[Events] = classStems(filepath.Join(dir, eventsDir))
-	c[ConfigKeys] = b.configDottedKeys(filepath.Join(dir, configDir))
-	for _, s := range configSections {
-		c[s.set] = b.configKeys(filepath.Join(dir, s.file), s.key)
+	for _, src := range sources() {
+		for i, values := range src.build(b, in) {
+			c[src.sets[i]] = values
+		}
 	}
-	c[Tests], c[Groups] = b.testNamesAndGroups(filepath.Join(dir, testsDir))
-	c[Migrations] = migrationPaths(filepath.Join(dir, migrationsDir))
-	c[Environments] = envNames(dir)
-	c[Tables] = b.tableNames(filepath.Join(dir, migrationsDir))
-	c[Suites] = b.testsuiteNames(dir)
-	c[RouteNames], c[RouteURIs] = b.routes(filepath.Join(dir, routesDir))
-	c[Queues] = b.queueNames(filepath.Join(dir, "config/queue.php"))
-	c[Providers], c[PublishTags] = b.providersAndTags(in)
-	c[FrameworkConfigs] = frameworkConfigs(in.Packages)
-	c[Shells] = completionShells(in.Packages)
 	return c, errors.Join(b.errs...)
+}
+
+func BuildSet(in Inputs, s Set) ([]string, error) {
+	if s == HTTPMethods {
+		return httpMethods, nil
+	}
+	b := &builder{}
+	for _, src := range sources() {
+		if i := slices.Index(src.sets, s); i >= 0 {
+			return src.build(b, in)[i], errors.Join(b.errs...)
+		}
+	}
+	return nil, nil
 }
 
 func sorted(set map[string]struct{}) []string {
