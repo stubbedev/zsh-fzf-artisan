@@ -67,6 +67,7 @@ func TestDiscover(t *testing.T) {
 				env,
 			},
 		},
+		{Name: "acme:sweep", Options: []console.Option{env}},
 		{
 			Name: "billing:charge", Description: "Charge customers",
 			Arguments: []console.Argument{{Name: "tier", Required: true, Description: "The tier"}},
@@ -98,6 +99,7 @@ func TestDiscover(t *testing.T) {
 	wantSources := map[string][]extract.Source{
 		"acme:go":         {{Path: path("vendor/acme/pkg/src/Console/AcmeCommand.php")}},
 		"acme:invoke":     {{Path: path("vendor/acme/pkg/src/Console/InvokableCommand.php")}},
+		"acme:sweep":      {{Path: path("vendor/acme/pkg/src/Cli/Sweep.php")}},
 		"billing:charge":  {{Path: path("app/Billing/Console/Commands/ChargeCommand.php")}},
 		"billing:invoice": {{Path: path("Modules/Billing/Console/InvoiceCommand.php")}},
 		"jobs:registered": {{Path: path("app/Jobs/RegisteredCommand.php")}},

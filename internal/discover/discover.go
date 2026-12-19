@@ -37,7 +37,8 @@ const (
 	envOption      = "env"
 	envDescription = "The environment the command should run under"
 
-	errRead = "reading %s: %w"
+	errRead          = "reading %s: %w"
+	registerCommands = "commands"
 )
 
 var (
@@ -73,6 +74,9 @@ func Discover(in Inputs) (Result, error) {
 			paths = append(paths, packagePaths(p.Dir)...)
 		}
 	}
+	paths = append(paths, d.providerCommands()...)
+	slices.Sort(paths[len(app):])
+	paths = append(paths[:len(app)], slices.Compact(paths[len(app):])...)
 	files, err := parseCandidates(paths)
 	err = errors.Join(rootsErr, err)
 	for i, f := range files {
@@ -156,21 +160,50 @@ func (d *discoverer) appPaths() ([]string, error) {
 func (d *discoverer) registered() []string {
 	var out []string
 	for _, rel := range []string{bootstrapApp, consoleKernel} {
-		f, err := d.in.Library.Open(d.in.Project.Path(rel))
-		if err != nil {
-			continue
+		if f, err := d.in.Library.Open(d.in.Project.Path(rel)); err == nil {
+			out = append(out, d.classFiles(f, f.Tree.Program().Node())...)
 		}
-		ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
-			fetch, ok := ast.As[ast.ClassConstFetch](n)
-			if !ok || f.Identifier(fetch.Name()) != phpsrc.ClassKeyword {
-				return true
-			}
-			if path := d.in.Library.Locate(f.Class(fetch.Class())); path != "" {
-				out = append(out, path)
-			}
-			return true
-		})
 	}
+	return out
+}
+
+func (d *discoverer) providerCommands() []string {
+	var out []string
+	for _, p := range d.in.Packages {
+		for _, provider := range p.Providers {
+			path := d.in.Library.Locate(provider)
+			if path == "" {
+				continue
+			}
+			f, err := d.in.Library.Open(path)
+			if err != nil {
+				continue
+			}
+			ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
+				call, ok := ast.As[ast.MethodCall](n)
+				if !ok || !strings.EqualFold(f.Identifier(call.Name()), registerCommands) {
+					return true
+				}
+				out = append(out, d.classFiles(f, call.Args().Node())...)
+				return false
+			})
+		}
+	}
+	return out
+}
+
+func (d *discoverer) classFiles(f *phpsrc.File, n ast.Node) []string {
+	var out []string
+	ast.Walk(n, func(n ast.Node) bool {
+		fetch, ok := ast.As[ast.ClassConstFetch](n)
+		if !ok || f.Identifier(fetch.Name()) != phpsrc.ClassKeyword {
+			return true
+		}
+		if path := d.in.Library.Locate(f.Class(fetch.Class())); path != "" {
+			out = append(out, path)
+		}
+		return true
+	})
 	return out
 }
 
