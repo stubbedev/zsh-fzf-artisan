@@ -2,6 +2,8 @@ package phpsrc
 
 import (
 	"errors"
+	"maps"
+	"slices"
 	"strings"
 )
 
@@ -10,6 +12,7 @@ type Locator interface {
 }
 
 type classEntry struct {
+	path  string
 	file  *File
 	class ClassLike
 	ok    bool
@@ -19,18 +22,18 @@ type Library struct {
 	locator Locator
 	files   map[string]*File
 	classes map[string]classEntry
-	deps    []string
+	deps    map[string]struct{}
 }
 
 func NewLibrary(locator Locator) *Library {
-	return &Library{locator: locator, files: map[string]*File{}, classes: map[string]classEntry{}}
+	return &Library{locator: locator, files: map[string]*File{}, classes: map[string]classEntry{}, deps: map[string]struct{}{}}
 }
 
 func (l *Library) Open(path string) (*File, error) {
+	l.deps[path] = struct{}{}
 	if f, ok := l.files[path]; ok {
 		return f, nil
 	}
-	l.deps = append(l.deps, path)
 	f, err := Open(path)
 	if err != nil {
 		return nil, err
@@ -39,13 +42,22 @@ func (l *Library) Open(path string) (*File, error) {
 	return f, nil
 }
 
+func (l *Library) Add(f *File) {
+	if _, ok := l.files[f.Path]; !ok {
+		l.files[f.Path] = f
+	}
+}
+
 func (l *Library) Class(fqn string) (*File, ClassLike, bool) {
 	key := strings.ToLower(strings.TrimPrefix(fqn, namespaceSeparator))
-	if e, ok := l.classes[key]; ok {
-		return e.file, e.class, e.ok
+	e, ok := l.classes[key]
+	if !ok {
+		e = l.load(fqn)
+		l.classes[key] = e
 	}
-	e := l.load(fqn)
-	l.classes[key] = e
+	if e.path != "" {
+		l.deps[e.path] = struct{}{}
+	}
 	return e.file, e.class, e.ok
 }
 
@@ -56,15 +68,17 @@ func (l *Library) load(fqn string) classEntry {
 	}
 	f, err := l.Open(path)
 	if err != nil {
-		return classEntry{}
+		return classEntry{path: path}
 	}
 	c, ok := f.Find(fqn)
-	return classEntry{file: f, class: c, ok: ok}
+	return classEntry{path: path, file: f, class: c, ok: ok}
 }
 
 func (l *Library) Locate(fqn string) string { return l.locator.Locate(fqn) }
 
-func (l *Library) Deps() []string { return l.deps }
+func (l *Library) ResetDeps() { clear(l.deps) }
+
+func (l *Library) Deps() []string { return slices.Sorted(maps.Keys(l.deps)) }
 
 func (l *Library) Close() error {
 	errs := make([]error, 0, len(l.files))

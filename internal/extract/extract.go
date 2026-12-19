@@ -64,8 +64,66 @@ type binding struct {
 	hasRef bool
 	all    console.Kind
 	hasAll bool
-	set    []string
-	keys   []string
+	value  *lazyValue
+}
+
+type source uint8
+
+const (
+	valuesOf source = iota
+	keysOf
+)
+
+type lazyValue struct {
+	at       ctx
+	expr     ast.Expr
+	from     source
+	set      []string
+	keys     []string
+	setDone  bool
+	keysDone bool
+}
+
+func (a *analysis) lazy(expr ast.Expr, from source) *lazyValue {
+	if expr.IsNil() {
+		return nil
+	}
+	if v := a.file.Variable(expr); v != "" {
+		b, _ := a.lookup(v)
+		if from == valuesOf {
+			return b.value
+		}
+		return nil
+	}
+	return &lazyValue{at: a.here(), expr: expr, from: from}
+}
+
+func (a *analysis) setOf(b binding) []string {
+	v := b.value
+	if v == nil {
+		return nil
+	}
+	if !v.setDone {
+		v.setDone = true
+		if v.from == valuesOf {
+			v.set = a.strings(v.at, v.expr)
+		} else {
+			v.set = a.keys(v.at, v.expr)
+		}
+	}
+	return v.set
+}
+
+func (a *analysis) keysOf(b binding) []string {
+	v := b.value
+	if v == nil || v.from != valuesOf {
+		return nil
+	}
+	if !v.keysDone {
+		v.keysDone = true
+		v.keys = a.keys(v.at, v.expr)
+	}
+	return v.keys
 }
 
 type scope struct {
@@ -310,8 +368,7 @@ func (a *analysis) assign(assign ast.Assign) {
 	if kind, ok := a.allOf(value); ok {
 		b.all, b.hasAll = kind, true
 	}
-	b.set = a.strings(here, value)
-	b.keys = a.keys(here, value)
+	b.value = a.lazy(value, valuesOf)
 	a.current().vars[name] = b
 }
 
@@ -320,13 +377,13 @@ func (a *analysis) bindForeach(loop ast.Foreach) {
 	if name == "" {
 		return
 	}
-	b := binding{set: a.strings(a.here(), loop.Subject())}
+	b := binding{value: a.lazy(loop.Subject(), valuesOf)}
 	if r, ok := a.ref(loop.Subject()); ok {
 		b.ref, b.hasRef = r, true
 	}
 	a.current().vars[name] = b
 	if key := a.file.Variable(loop.Key()); key != "" {
-		a.current().vars[key] = binding{set: a.keys(a.here(), loop.Subject())}
+		a.current().vars[key] = binding{value: a.lazy(loop.Subject(), keysOf)}
 	}
 }
 
@@ -348,7 +405,7 @@ func (a *analysis) bindCallbacks(call ast.Call) {
 	if !ok {
 		return
 	}
-	b := binding{set: a.strings(a.here(), list)}
+	b := binding{value: a.lazy(list, valuesOf)}
 	if r, ok := a.ref(list); ok {
 		b.ref, b.hasRef = r, true
 	}
@@ -366,7 +423,7 @@ func (a *analysis) bindMethodCallback(call ast.MethodCall) {
 	if !ok {
 		return
 	}
-	b := binding{set: a.strings(a.here(), call.Object())}
+	b := binding{value: a.lazy(call.Object(), valuesOf)}
 	if r, ok := a.ref(call.Object()); ok {
 		b.ref, b.hasRef = r, true
 	}

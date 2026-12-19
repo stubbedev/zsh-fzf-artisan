@@ -3,10 +3,16 @@ package discover
 import (
 	"bytes"
 	"cmp"
+	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/stubbedev/php-parser-go/ast"
 
@@ -38,6 +44,8 @@ const (
 	artisanCommand  = "command"
 	closurePurpose  = "purpose"
 	closureDescribe = "describe"
+
+	errRead = "reading %s: %w"
 )
 
 var (
@@ -63,14 +71,27 @@ type discoverer struct {
 	result Result
 }
 
-func Discover(in Inputs) Result {
+func Discover(in Inputs) (Result, error) {
 	d := &discoverer{in: in, seen: map[string]bool{}, result: Result{Sources: map[string][]extract.Source{}}}
-	d.app()
-	d.closures()
+	app := d.appPaths()
+	paths := slices.Clone(app)
 	for _, p := range in.Packages {
 		if laravelPackage(p) {
-			d.packageDir(p.Dir)
+			paths = append(paths, packagePaths(p.Dir)...)
 		}
+	}
+	files, err := parseCandidates(paths)
+	for i, f := range files {
+		if i == len(app) {
+			d.closures()
+		}
+		if f != nil {
+			in.Library.Add(f)
+			d.classes(f)
+		}
+	}
+	if len(files) == len(app) {
+		d.closures()
 	}
 	slices.SortStableFunc(d.result.Commands, func(a, b console.Command) int {
 		an, _, aok := strings.Cut(a.Name, console.NamespaceSeparator)
@@ -86,21 +107,53 @@ func Discover(in Inputs) Result {
 		}
 		return cmp.Compare(a.Name, b.Name)
 	})
-	return d.result
+	return d.result, err
+}
+
+func parseCandidates(paths []string) ([]*phpsrc.File, error) {
+	files := make([]*phpsrc.File, len(paths))
+	errs := make([]error, len(paths))
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), len(paths)) {
+		wg.Go(func() {
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= len(paths) {
+					return
+				}
+				files[i], errs[i] = parseCandidate(paths[i])
+			}
+		})
+	}
+	wg.Wait()
+	return files, errors.Join(errs...)
+}
+
+func parseCandidate(path string) (*phpsrc.File, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf(errRead, path, err)
+	}
+	if !bytes.Contains(data, commandNeedle) || !containsAny(data, commandMarkers) {
+		return nil, nil
+	}
+	return phpsrc.Parse(path, string(data))
 }
 
 func laravelPackage(p autoload.Package) bool {
 	return p.Name == frameworkPkg || p.Name == symfonyConsole || len(p.Providers) > 0
 }
 
-func (d *discoverer) app() {
+func (d *discoverer) appPaths() []string {
 	var paths []string
 	project.WalkConsolePHP(d.in.Project.Path(appDir), func(path string) { paths = append(paths, path) })
 	paths = append(paths, d.registered()...)
 	slices.Sort(paths)
-	for _, path := range slices.Compact(paths) {
-		d.file(path)
-	}
+	return slices.Compact(paths)
 }
 
 func (d *discoverer) registered() []string {
@@ -124,13 +177,11 @@ func (d *discoverer) registered() []string {
 	return out
 }
 
-func (d *discoverer) packageDir(dir string) {
+func packagePaths(dir string) []string {
 	var paths []string
 	walkCommandFiles(dir, false, func(path string) { paths = append(paths, path) })
 	slices.Sort(paths)
-	for _, path := range paths {
-		d.file(path)
-	}
+	return paths
 }
 
 func walkCommandFiles(dir string, inCommands bool, visit func(string)) {
@@ -157,15 +208,7 @@ func walkCommandFiles(dir string, inCommands bool, visit func(string)) {
 	}
 }
 
-func (d *discoverer) file(path string) {
-	data, err := os.ReadFile(path)
-	if err != nil || !bytes.Contains(data, commandNeedle) || !containsAny(data, commandMarkers) {
-		return
-	}
-	f, err := d.in.Library.Open(path)
-	if err != nil {
-		return
-	}
+func (d *discoverer) classes(f *phpsrc.File) {
 	for _, c := range f.ClassLikes() {
 		if c.Abstract || c.Enum {
 			continue

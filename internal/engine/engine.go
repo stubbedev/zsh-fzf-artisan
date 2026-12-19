@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"slices"
@@ -46,6 +47,7 @@ type Config struct {
 	Native  bool
 	Now     func() time.Time
 	Spawn   Spawner
+	Warn    func(error)
 }
 
 type Engine struct{ cfg Config }
@@ -57,6 +59,7 @@ type session struct {
 	project  project.Project
 	cache    cache.Project
 	snap     snapshot.Snapshot
+	release  func() error
 	ws       *workspace
 	warnings []error
 }
@@ -73,7 +76,8 @@ func (e *Engine) open(cwd string) (*session, error) {
 		return nil, err
 	}
 	s := &session{e: e, project: p, cache: e.cfg.Cache.Project(p.Dir, e.cfg.Version)}
-	data, err := readFile(s.cache.Path(cache.SuffixSnapshot))
+	data, release, err := mapFile(s.cache.Path(cache.SuffixSnapshot))
+	s.release = release
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:
@@ -97,6 +101,8 @@ func (s *session) close() {
 	if s.ws != nil {
 		s.warn(s.ws.lib.Close())
 	}
+	s.warn(s.release())
+	s.snap = snapshot.Snapshot{}
 }
 
 type workspace struct {
@@ -121,17 +127,27 @@ func (s *session) workspace() (*workspace, error) {
 	return s.ws, nil
 }
 
-func (e *Engine) Complete(cwd string, req complete.Request) ([]byte, error) {
+func (e *Engine) Complete(cwd string, req complete.Request, w io.Writer) error {
 	s, err := e.open(cwd)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	out, err := s.complete(req)
+	if err == nil {
+		_, err = w.Write(out)
+	}
 	if err != nil {
-		return nil, errors.Join(err, s.closeWarnings())
+		return errors.Join(err, s.closeWarnings())
 	}
 	s.warn(e.maybeRefresh(s, cwd, req))
-	return out, s.closeWarnings()
+	s.flushWarnings()
+	return nil
+}
+
+func (s *session) flushWarnings() {
+	if err := s.closeWarnings(); err != nil {
+		s.e.cfg.Warn(err)
+	}
 }
 
 func (s *session) closeWarnings() error {
@@ -190,8 +206,16 @@ func (v *valueSource) Static(ref console.Ref) []string {
 	if !ok {
 		return out
 	}
-	for _, value := range catalog.Values(v.s.snap.Catalog, set) {
-		if !slices.Contains(out, value) {
+	known := catalog.Values(v.s.snap.Catalog, set)
+	if len(out) == 0 {
+		return known
+	}
+	seen := make(map[string]struct{}, len(out))
+	for _, value := range out {
+		seen[value] = struct{}{}
+	}
+	for _, value := range known {
+		if _, dup := seen[value]; !dup {
 			out = append(out, value)
 		}
 	}
@@ -265,7 +289,9 @@ func (s *session) discover() (discover.Result, error) {
 	if err != nil {
 		return discover.Result{}, err
 	}
-	return discover.Discover(discover.Inputs{Project: s.project, Packages: ws.packages, Library: ws.lib}), nil
+	result, err := discover.Discover(discover.Inputs{Project: s.project, Packages: ws.packages, Library: ws.lib})
+	s.warn(err)
+	return result, nil
 }
 
 func (s *session) staticDefs() error {
@@ -297,8 +323,8 @@ func (s *session) values() error {
 		return err
 	}
 	start := s.e.cfg.Now()
-	lib := phpsrc.NewLibrary(ws.autoload)
-	defer func() { s.warn(lib.Close()) }()
+	lib := ws.lib
+	lib.ResetDeps()
 	names := make([]string, 0, len(sources))
 	for name := range sources {
 		names = append(names, name)
@@ -308,9 +334,7 @@ func (s *session) values() error {
 	for _, name := range names {
 		out = extract.Extract(lib, sources[name]).AppendEncoded(out, name)
 	}
-	deps := lib.Deps()
-	slices.Sort(deps)
-	if err := cache.WriteAtomic(s.cache.Path(cache.SuffixDeps), freshness.Stamp(slices.Compact(deps))); err != nil {
+	if err := cache.WriteAtomic(s.cache.Path(cache.SuffixDeps), freshness.Stamp(lib.Deps())); err != nil {
 		return err
 	}
 	s.snap.Values = out
@@ -318,16 +342,41 @@ func (s *session) values() error {
 	return nil
 }
 
-func (s *session) catalog() error {
+type built struct {
+	data []byte
+	at   time.Time
+	err  error
+}
+
+func (s *session) startCatalog() (<-chan built, error) {
 	ws, err := s.workspace()
+	if err != nil {
+		return nil, err
+	}
+	done := make(chan built, 1)
+	in := catalog.Inputs{Project: s.project, Packages: ws.packages, Locator: ws.autoload}
+	now := s.e.cfg.Now
+	go func() {
+		start := now()
+		c, err := catalog.Build(in)
+		done <- built{data: c.Encode(), at: start, err: err}
+	}()
+	return done, nil
+}
+
+func (s *session) finishCatalog(done <-chan built) {
+	b := <-done
+	s.warn(b.err)
+	s.snap.Catalog = b.data
+	s.snap.CatalogAt = b.at.UnixNano()
+}
+
+func (s *session) catalog() error {
+	done, err := s.startCatalog()
 	if err != nil {
 		return err
 	}
-	start := s.e.cfg.Now()
-	c, err := catalog.Build(catalog.Inputs{Project: s.project, Packages: ws.packages, Locator: ws.autoload})
-	s.warn(err)
-	s.snap.Catalog = c.Encode()
-	s.snap.CatalogAt = start.UnixNano()
+	s.finishCatalog(done)
 	return nil
 }
 
@@ -377,6 +426,16 @@ func (s *session) reopen() error {
 
 func (s *session) refresh() (bool, error) {
 	now := s.e.cfg.Now()
+	catalogStale := !s.snap.HasCatalog() || freshness.CatalogSources(s.project).UnixNano() > s.snap.CatalogAt
+	var catalogDone <-chan built
+	if catalogStale {
+		done, err := s.startCatalog()
+		if err != nil {
+			return false, err
+		}
+		catalogDone = done
+		defer s.finishCatalog(catalogDone)
+	}
 	defsStale := s.defsStale(now)
 	if defsStale {
 		if err := s.fullDefs(now); err != nil {
@@ -386,12 +445,6 @@ func (s *session) refresh() (bool, error) {
 	valuesStale := defsStale || !s.snap.HasValues() || s.depsChanged()
 	if valuesStale {
 		if err := s.values(); err != nil {
-			return false, err
-		}
-	}
-	catalogStale := !s.snap.HasCatalog() || freshness.CatalogSources(s.project).UnixNano() > s.snap.CatalogAt
-	if catalogStale {
-		if err := s.catalog(); err != nil {
 			return false, err
 		}
 	}
@@ -414,6 +467,14 @@ func (s *session) depsChanged() bool {
 }
 
 func (s *session) fullDefs(now time.Time) error {
+	ctx, cancel := context.WithTimeout(context.Background(), ListTimeout)
+	defer cancel()
+	listed := make(chan built, 1)
+	runner, p := s.e.cfg.PHP, s.project
+	go func() {
+		out, err := php.List(ctx, runner, p)
+		listed <- built{data: out, err: err}
+	}()
 	result, err := s.discover()
 	if err != nil {
 		return err
@@ -421,15 +482,16 @@ func (s *session) fullDefs(now time.Time) error {
 	if err := s.saveSources(result.Sources); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), ListTimeout)
-	defer cancel()
-	out, err := php.List(ctx, s.e.cfg.PHP, s.project)
-	if err == nil {
-		if commands, err := console.DecodeList(out); err == nil && len(commands) > 0 {
+	list := <-listed
+	if list.err == nil {
+		commands, err := console.DecodeList(list.data)
+		if err == nil && len(commands) > 0 {
 			s.setDefs(commands, snapshot.OriginPHP, now)
 			return nil
 		}
+		list.err = err
 	}
+	s.warn(list.err)
 	s.setDefs(result.Commands, snapshot.OriginStatic, now)
 	return nil
 }

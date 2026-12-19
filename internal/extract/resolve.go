@@ -437,7 +437,7 @@ func (a *analysis) strings(c ctx, e ast.Expr) []string {
 			return nil
 		}
 		b, _ := a.lookup(f.Text(e.Node()))
-		return b.set
+		return a.setOf(b)
 	case ast.KindPropertyFetch:
 		fetch := ast.Narrow[ast.PropertyFetch](e)
 		if f.IsThis(fetch.Object()) {
@@ -536,7 +536,7 @@ func (a *analysis) keys(c ctx, e ast.Expr) []string {
 			return nil
 		}
 		b, _ := a.lookup(f.Text(e.Node()))
-		return b.keys
+		return a.keysOf(b)
 	case ast.KindClassConstFetch:
 		fetch := ast.Narrow[ast.ClassConstFetch](e)
 		owner, ok := a.classOf(c, fetch.Class())

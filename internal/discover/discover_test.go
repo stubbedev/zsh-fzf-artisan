@@ -36,7 +36,10 @@ func TestDiscover(t *testing.T) {
 	}
 	lib := phpsrc.NewLibrary(a)
 	defer lib.Close()
-	got := discover.Discover(discover.Inputs{Project: p, Packages: packages, Library: lib})
+	got, err := discover.Discover(discover.Inputs{Project: p, Packages: packages, Library: lib})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	want := []console.Command{
 		{

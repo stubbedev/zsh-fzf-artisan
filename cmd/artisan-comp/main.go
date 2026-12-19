@@ -112,18 +112,19 @@ func run(args []string) int {
 		Native:  native,
 		Now:     time.Now,
 		Spawn:   spawn,
+		Warn:    func(err error) { fmt.Fprintln(os.Stderr, err) },
 	})
 	req := complete.Request{Words: inv.words, Current: inv.current}
 	switch inv.command {
 	case commandComplete:
-		return emit(e.Complete(inv.cwd, req))
+		return report(e.Complete(inv.cwd, req, os.Stdout))
 	case engine.CommandRefresh:
 		if err := e.Refresh(inv.cwd); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
 	case commandDescribe:
-		return emit(e.Describe(inv.cwd, strings.Join(inv.words, " ")))
+		return report(e.Describe(inv.cwd, strings.Join(inv.words, " "), os.Stdout))
 	case commandDoctor:
 		e.Doctor(inv.cwd, engine.DoctorInfo{PHP: phpBinary, PHPOK: phpResolves(phpBinary), Native: native}, os.Stdout)
 	default:
@@ -133,18 +134,12 @@ func run(args []string) int {
 	return 0
 }
 
-func emit(out []byte, err error) int {
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
+func report(err error) int {
+	if err == nil {
+		return 0
 	}
-	if out == nil && err != nil {
-		return 1
-	}
-	if _, err := os.Stdout.Write(out); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
-	}
-	return 0
+	fmt.Fprintln(os.Stderr, err)
+	return 1
 }
 
 func phpResolves(binary string) bool {

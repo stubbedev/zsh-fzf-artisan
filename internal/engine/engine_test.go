@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -70,17 +71,18 @@ func newHarness(t *testing.T, phpErr error, native bool) *harness {
 			h.spawned = append(h.spawned, args)
 			return nil
 		},
+		Warn: func(err error) { t.Errorf("warning: %v", err) },
 	})
 	return h
 }
 
 func (h *harness) complete(t *testing.T, current int, words ...string) string {
 	t.Helper()
-	out, err := h.engine.Complete(h.dir, complete.Request{Words: words, Current: current})
-	if err != nil {
+	var out bytes.Buffer
+	if err := h.engine.Complete(h.dir, complete.Request{Words: words, Current: current}, &out); err != nil {
 		t.Fatal(err)
 	}
-	return string(out)
+	return out.String()
 }
 
 func TestColdTabServesStaticDefinitionsWithoutPHP(t *testing.T) {
@@ -132,9 +134,10 @@ func TestRefreshUsesPHPThenServesWithoutIt(t *testing.T) {
 func TestRefreshFallsBackToStaticWhenPHPFails(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, errors.New("php: command not found"), false)
-	if err := h.engine.Refresh(h.dir); err != nil {
-		t.Fatal(err)
+	phpMissing := errors.New("php: command not found")
+	h := newHarness(t, phpMissing, false)
+	if err := h.engine.Refresh(h.dir); !errors.Is(err, phpMissing) {
+		t.Fatalf("Refresh error = %v, want the php failure reported", err)
 	}
 	if got, want := h.complete(t, 2, "artisan", ""), "Artisan Command\napp:sync\t\n"; got != want {
 		t.Errorf("commands = %q, want %q", got, want)

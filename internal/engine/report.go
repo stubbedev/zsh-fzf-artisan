@@ -17,21 +17,25 @@ import (
 
 const errUnknownCommand = "unknown command %q"
 
-func (e *Engine) Describe(cwd, name string) ([]byte, error) {
+func (e *Engine) Describe(cwd, name string, w io.Writer) error {
 	s, err := e.open(cwd)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if !s.snap.HasDefs() {
 		if err := s.staticDefs(); err != nil {
-			return nil, errors.Join(err, s.closeWarnings())
+			return errors.Join(err, s.closeWarnings())
 		}
 	}
 	cmd, ok := console.Lookup(s.snap.Defs, name)
 	if !ok {
-		return nil, errors.Join(fmt.Errorf(errUnknownCommand, name), s.closeWarnings())
+		return errors.Join(fmt.Errorf(errUnknownCommand, name), s.closeWarnings())
 	}
-	return complete.Describe(&cmd), s.closeWarnings()
+	if _, err := w.Write(complete.Describe(&cmd)); err != nil {
+		return errors.Join(err, s.closeWarnings())
+	}
+	s.flushWarnings()
+	return nil
 }
 
 type DoctorInfo struct {

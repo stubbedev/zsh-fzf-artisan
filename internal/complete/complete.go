@@ -189,6 +189,14 @@ func (l *line) title(multi bool, title string) {
 	l.b.WriteByte(newline)
 }
 
+func (l *line) reserve(values []string, perItem int) {
+	n := len(values) * perItem
+	for _, v := range values {
+		n += len(v)
+	}
+	l.b.Grow(n)
+}
+
 func (l *line) item(parts ...string) {
 	for i, p := range parts {
 		if i == len(parts)-1 && i > 0 {
@@ -230,6 +238,7 @@ func Args(req Request, cmd *console.Command, values Values) []byte {
 				if o, ok := valueOptions[flag]; ok {
 					if vals := optionValues(o); len(vals) > 0 {
 						out.title(o.Multiple, titlePrefix+flag)
+						out.reserve(vals, 2*len(flag)+len(valueFor)+len(o.Name)+3)
 						for _, v := range vals {
 							out.item(flag, console.ValueSeparator, v, valueFor+o.Name)
 						}
@@ -247,6 +256,7 @@ func Args(req Request, cmd *console.Command, values Values) []byte {
 			if o, ok := valueOptions[previous]; ok {
 				if vals := optionValues(o); len(vals) > 0 {
 					out.title(false, titlePrefix+o.Flag())
+					out.reserve(vals, len(valueFor)+len(o.Name)+2)
 					for _, v := range vals {
 						out.item(v, valueFor+o.Name)
 					}
@@ -278,6 +288,7 @@ func Args(req Request, cmd *console.Command, values Values) []byte {
 		if len(vals) == 0 && firstEmpty == "" {
 			firstEmpty = a.Name
 		}
+		out.reserve(vals, len(argValueOpen)+len(a.Name)+len(argValueClose)+2)
 		for _, v := range vals {
 			emitted = true
 			out.item(v, argValueOpen+a.Name+argValueClose)
