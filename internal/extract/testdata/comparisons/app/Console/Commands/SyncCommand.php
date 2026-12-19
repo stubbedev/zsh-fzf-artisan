@@ -42,6 +42,9 @@ class SyncCommand extends Command
         if ($mode === self::MODE_HIDDEN) {
             return 1;
         }
+        if ($mode === '"' || $mode === ' ') {
+            return 1;
+        }
         if (in_array($mode, self::EXTRA_MODES)) {
             return 1;
         }

@@ -35,6 +35,7 @@ const (
 
 func Extract(lib *phpsrc.Library, sources []Source) Values {
 	out := Values{}
+	var queue []delegation
 	for _, src := range sources {
 		f, err := lib.Open(src.Path)
 		if err != nil {
@@ -50,13 +51,28 @@ func Extract(lib *phpsrc.Library, sources []Source) Values {
 			a.closureSignature = sig
 			root = closure.Node()
 		}
-		for _, collect := range [2]bool{false, true} {
-			a.collect = collect
-			a.scopes = []*scope{newScope(nil)}
-			a.visit(root)
+		a.run(root)
+		queue = append(queue, a.delegations...)
+	}
+	done := map[string]bool{}
+	for len(queue) > 0 {
+		d := queue[0]
+		queue = queue[1:]
+		if done[d.key()] {
+			continue
 		}
+		done[d.key()] = true
+		queue = append(queue, delegate(lib, d, out)...)
 	}
 	return out
+}
+
+func (a *analysis) run(root ast.Node) {
+	for _, collect := range [2]bool{false, true} {
+		a.collect = collect
+		a.scopes = []*scope{newScope(nil)}
+		a.visit(root)
+	}
 }
 
 type binding struct {
@@ -65,6 +81,7 @@ type binding struct {
 	all    console.Kind
 	hasAll bool
 	value  *lazyValue
+	class  string
 }
 
 type source uint8
@@ -145,6 +162,30 @@ type analysis struct {
 	pending          map[ast.NodeID]scope
 	closureSignature console.Command
 	resolving        map[string]bool
+	depth            int
+	delegations      []delegation
+	concreteClass    string
+}
+
+func (a *analysis) self() string {
+	if a.concreteClass != "" {
+		return a.concreteClass
+	}
+	if a.hasClass {
+		return a.class.Name
+	}
+	return ""
+}
+
+func (a *analysis) elsewhere(method string) bool {
+	if !a.hasClass {
+		return false
+	}
+	if a.depth > 0 {
+		return true
+	}
+	_, ok := a.file.Method(a.class, method)
+	return !ok
 }
 
 func (a *analysis) here() ctx {
@@ -212,6 +253,14 @@ func (a *analysis) visit(n ast.Node) {
 		call := ast.Narrow[ast.MethodCall](n)
 		a.recordMethodParams(call)
 		a.bindMethodCallback(call)
+		if !a.file.IsThis(call.Object()) {
+			a.recordDelegation(a.receiverClass(call.Object()), a.file.Identifier(call.Name()), call.Args())
+		} else if a.elsewhere(a.file.Identifier(call.Name())) {
+			a.recordDelegation(a.self(), a.file.Identifier(call.Name()), call.Args())
+		}
+	case ast.KindStaticCall:
+		call := ast.Narrow[ast.StaticCall](n)
+		a.recordDelegation(a.concrete(a.file.Class(call.Class())), a.file.Identifier(call.Name()), call.Args())
 	}
 	if a.collect {
 		a.inspect(n)
@@ -252,9 +301,12 @@ func (a *analysis) visitMethod(m ast.Method) {
 	name := strings.ToLower(a.file.Text(m.Name().Node()))
 	bound := a.methodParams[name]
 	for i, p := range m.Params().All() {
+		var b binding
 		if i < len(bound) {
-			s.vars[a.file.Text(p.Var().Node())] = bound[i]
+			b = bound[i]
 		}
+		b.class = a.typeClass(p.Type())
+		s.vars[a.file.Text(p.Var().Node())] = b
 	}
 	a.bindAttributedParams(m.Params(), s)
 	a.push(s)
@@ -369,6 +421,7 @@ func (a *analysis) assign(assign ast.Assign) {
 		b.all, b.hasAll = kind, true
 	}
 	b.value = a.lazy(value, valuesOf)
+	b.class = a.receiverClass(value)
 	a.current().vars[name] = b
 }
 

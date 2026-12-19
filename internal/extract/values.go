@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 )
@@ -12,7 +13,7 @@ type Values map[console.Ref][]string
 
 func (v Values) Add(ref console.Ref, values ...string) {
 	for _, value := range values {
-		if value == "" || strings.ContainsAny(value, "\t\n\r") {
+		if !strings.ContainsFunc(value, isWordRune) || strings.ContainsAny(value, "\t\n\r") {
 			continue
 		}
 		if !slices.Contains(v[ref], value) {
@@ -20,6 +21,8 @@ func (v Values) Add(ref console.Ref, values ...string) {
 		}
 	}
 }
+
+func isWordRune(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 func (v Values) Refs() []console.Ref {
 	refs := make([]console.Ref, 0, len(v))
