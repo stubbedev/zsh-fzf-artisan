@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -48,6 +49,7 @@ type harness struct {
 	php     *fakePHP
 	spawned [][]string
 	dir     string
+	cache   cache.Dir
 }
 
 const (
@@ -70,9 +72,9 @@ func newHarnessWith(t *testing.T, listFile string, phpErr error, native bool) *h
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &harness{php: &fakePHP{list: list, err: phpErr}, dir: dir}
+	h := &harness{php: &fakePHP{list: list, err: phpErr}, dir: dir, cache: cache.Dir(t.TempDir())}
 	h.engine = engine.New(engine.Config{
-		Cache:   cache.Dir(t.TempDir()),
+		Cache:   h.cache,
 		Version: "test",
 		PHP:     h.php,
 		Native:  native,
@@ -112,7 +114,7 @@ func TestColdTabServesStaticDefinitionsWithoutPHP(t *testing.T) {
 	if h.php.count() != 0 {
 		t.Errorf("foreground ran php: %v", h.php.calls)
 	}
-	if len(h.spawned) != 1 || h.spawned[0][0] != engine.CommandRefresh {
+	if len(h.spawned) != 1 || h.spawned[0][0] != engine.CommandRefreshIfIdle {
 		t.Errorf("spawned %v, want one refresh", h.spawned)
 	}
 }
@@ -197,6 +199,29 @@ func TestHelpAndListCompleteCommandsAndNamespaces(t *testing.T) {
 	}
 	if got, want := h.complete(t, 3, "artisan", "list", ""), "Artisan Args\n_global\t<namespace> value\napp\t<namespace> value\n"; got != want {
 		t.Errorf("list = %q, want %q", got, want)
+	}
+}
+
+func TestRefreshIfIdleSkipsWhileAnotherRefreshRuns(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil, false)
+	if err := h.cache.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	held, err := os.OpenFile(h.cache.Project(h.dir, "test").Path(cache.SuffixLock), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	if err := syscall.Flock(int(held.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.engine.RefreshIfIdle(h.dir); err != nil {
+		t.Fatal(err)
+	}
+	if h.php.count() != 0 {
+		t.Errorf("an idle-only refresh ran while the lock was held: %v", h.php.calls)
 	}
 }
 

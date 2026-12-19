@@ -119,10 +119,9 @@ func run(args []string) int {
 	case commandComplete:
 		return report(e.Complete(inv.cwd, req, os.Stdout))
 	case engine.CommandRefresh:
-		if err := e.Refresh(inv.cwd); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			return 1
-		}
+		return report(e.Refresh(inv.cwd))
+	case engine.CommandRefreshIfIdle:
+		return report(e.RefreshIfIdle(inv.cwd))
 	case commandDescribe:
 		return report(e.Describe(inv.cwd, strings.Join(inv.words, " "), os.Stdout))
 	case commandDoctor:

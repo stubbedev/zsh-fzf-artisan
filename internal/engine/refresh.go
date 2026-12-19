@@ -76,7 +76,11 @@ func (s *session) finishCatalog(done <-chan built) {
 	s.snap.CatalogAt = b.at.UnixNano()
 }
 
-func (e *Engine) Refresh(cwd string) error {
+func (e *Engine) Refresh(cwd string) error { return e.refresh(cwd, waitLock) }
+
+func (e *Engine) RefreshIfIdle(cwd string) error { return e.refresh(cwd, tryLock) }
+
+func (e *Engine) refresh(cwd string, acquire acquire) error {
 	s, err := e.open(cwd)
 	if err != nil {
 		return err
@@ -84,8 +88,8 @@ func (e *Engine) Refresh(cwd string) error {
 	if err := e.cfg.Cache.Ensure(); err != nil {
 		return errors.Join(err, s.closeWarnings())
 	}
-	unlock, err := lock(s.cache.Path(cache.SuffixLock))
-	if err != nil {
+	unlock, held, err := acquire(s.cache.Path(cache.SuffixLock))
+	if err != nil || !held {
 		return errors.Join(err, s.closeWarnings())
 	}
 	err = s.refreshLocked()

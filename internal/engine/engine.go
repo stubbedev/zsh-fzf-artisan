@@ -335,15 +335,16 @@ func (e *Engine) maybeRefresh(s *session, cwd string, req complete.Request) erro
 	if err := cache.Touch(stamp, now); err != nil {
 		return err
 	}
-	args := []string{CommandRefresh, FlagCwd, cwd, FlagCurrent, strconv.Itoa(req.Current), FlagWords}
+	args := []string{CommandRefreshIfIdle, FlagCwd, cwd, FlagCurrent, strconv.Itoa(req.Current), FlagWords}
 	return e.cfg.Spawn(append(args, req.Words...))
 }
 
 const (
-	CommandRefresh = "refresh"
-	FlagCwd        = "--cwd"
-	FlagCurrent    = "--current"
-	FlagWords      = "--"
+	CommandRefresh       = "refresh"
+	CommandRefreshIfIdle = "refresh-if-idle"
+	FlagCwd              = "--cwd"
+	FlagCurrent          = "--current"
+	FlagWords            = "--"
 )
 
 func (s *session) discover() (discover.Result, error) {
