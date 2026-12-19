@@ -32,7 +32,7 @@ func (f *fakePHP) Run(_ context.Context, _ project.Project, args ...string) ([]b
 		return nil, f.err
 	}
 	if args[0] == "_complete" {
-		return []byte("7\n8\n"), nil
+		return []byte("--queue\n7\n8\n"), nil
 	}
 	return f.list, nil
 }
@@ -50,9 +50,19 @@ type harness struct {
 	dir     string
 }
 
+const (
+	listFixture         = "testdata/list.json"
+	listBuiltinsFixture = "testdata/list-builtins.json"
+)
+
 func newHarness(t *testing.T, phpErr error, native bool) *harness {
 	t.Helper()
-	list, err := os.ReadFile("testdata/list.json")
+	return newHarnessWith(t, listFixture, phpErr, native)
+}
+
+func newHarnessWith(t *testing.T, listFile string, phpErr error, native bool) *harness {
+	t.Helper()
+	list, err := os.ReadFile(listFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,6 +168,35 @@ func TestNativeValuesAreCached(t *testing.T) {
 	}
 	if h.php.count() != 2 {
 		t.Errorf("php calls %v, want list then one _complete", h.php.calls)
+	}
+}
+
+func TestNativeBridgePassesWordsAsAttachedInputs(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil, true)
+	if err := h.engine.Refresh(h.dir); err != nil {
+		t.Fatal(err)
+	}
+	h.complete(t, 4, "artisan", "queue:retry", "--queue", "")
+	want := "_complete --no-interaction -sbash -a1 -c3 --input=artisan --input=queue:retry --input=--queue --input="
+	if got := h.php.calls[len(h.php.calls)-1]; got != want {
+		t.Errorf("native call = %q, want %q", got, want)
+	}
+}
+
+func TestHelpAndListCompleteCommandsAndNamespaces(t *testing.T) {
+	t.Parallel()
+
+	h := newHarnessWith(t, listBuiltinsFixture, nil, false)
+	if err := h.engine.Refresh(h.dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := h.complete(t, 3, "artisan", "help", ""), "Artisan Args\napp:sync\t<command_name> value\nhelp\t<command_name> value\nlist\t<command_name> value\n"; got != want {
+		t.Errorf("help = %q, want %q", got, want)
+	}
+	if got, want := h.complete(t, 3, "artisan", "list", ""), "Artisan Args\n_global\t<namespace> value\napp\t<namespace> value\n"; got != want {
+		t.Errorf("list = %q, want %q", got, want)
 	}
 }
 

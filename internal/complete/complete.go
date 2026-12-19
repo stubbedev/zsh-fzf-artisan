@@ -85,6 +85,28 @@ func Commands(commands []console.Command) []byte {
 	return b.Bytes()
 }
 
+func Names(listing []byte) []string {
+	var out []string
+	_, body, _ := bytes.Cut(listing, []byte{newline})
+	for len(body) > 0 {
+		line, rest, _ := bytes.Cut(body, []byte{newline})
+		body = rest
+		name, _, _ := bytes.Cut(line, []byte{tab})
+		out = append(out, string(name))
+	}
+	return out
+}
+
+func Namespaces(listing []byte) []string {
+	var out []string
+	for _, name := range Names(listing) {
+		if ns, _, ok := strings.Cut(name, console.NamespaceSeparator); ok && !slices.Contains(out, ns) {
+			out = append(out, ns)
+		}
+	}
+	return out
+}
+
 func Namespace(listing []byte, namespace string) []byte {
 	prefix := []byte(namespace + console.NamespaceSeparator)
 	var b bytes.Buffer

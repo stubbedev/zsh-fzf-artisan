@@ -1,0 +1,5 @@
+{"commands":[
+ {"name":"app:sync","description":"","definition":{"arguments":{},"options":{}}},
+ {"name":"help","description":"","definition":{"arguments":{"command_name":{"is_required":false,"is_array":false,"description":""}},"options":{}}},
+ {"name":"list","description":"","definition":{"arguments":{"namespace":{"is_required":false,"is_array":false,"description":""}},"options":{}}}
+]}

@@ -72,6 +72,7 @@ func TestBuild(t *testing.T) {
 		{"app:sync", console.KindOption, "env", []string{"local", "production"}},
 		{"make:listener", console.KindOption, "event", []string{"UserRegistered"}},
 		{"config:publish", console.KindArgument, "name", []string{"app", "broadcasting"}},
+		{"completion", console.KindArgument, "shell", []string{"bash", "fish", "zsh"}},
 		{"make:model", console.KindOption, "path", nil},
 		{"app:sync", console.KindOption, "class", nil},
 	}

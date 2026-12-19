@@ -47,6 +47,7 @@ Without fzf the same candidates come through native zsh completion, filtered by 
   - migration file paths (`migrate --path=`), table names from `Schema::create()` (`db:table`, `make:migration --table=`)
   - route names (`route:list --name=`) and URIs (`route:list --path=`), queue names from config/queue.php (`--queue=`, `queue:monitor`)
   - HTTP methods (`route:list --method=`), environments (`--env=`)
+  - command names for `help`, namespaces for `list`, and the shells Symfony ships scripts for (`completion`)
 - Path-shaped options with no known values (`--path=`, `--file=`) fall back to zsh file completion instead of a dead tab
 - Repeatable options (`migrate --path=`) allow fzf multi-select — pick several with `Tab`, accept with `Enter`
 - Optional: bridges to Laravel's own `_complete` for runtime-only values (publish tags, option `suggestedValues`) when you opt in — see `ARTISAN_COMP_NATIVE` below

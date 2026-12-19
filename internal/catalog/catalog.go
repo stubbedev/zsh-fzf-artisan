@@ -33,6 +33,7 @@ const (
 	FrameworkConfigs
 	PasswordBrokers
 	HTTPMethods
+	Shells
 	numSets
 )
 
@@ -42,7 +43,7 @@ var tags = [numSets]string{
 	Guards: "guard", Tests: "test", Migrations: "migration", Environments: "env", Events: "event",
 	Tables: "table", Suites: "suite", Groups: "group", RouteNames: "route", Queues: "queue",
 	RouteURIs: "uri", PublishTags: "publishtag", FrameworkConfigs: "frameworkconfig",
-	PasswordBrokers: "broker", HTTPMethods: "httpmethod",
+	PasswordBrokers: "broker", HTTPMethods: "httpmethod", Shells: "shell",
 }
 
 func setOfTag(tag string) (Set, bool) {
@@ -71,6 +72,7 @@ const (
 	cmdMakeCtrl     = "make:controller"
 	cmdAuthResets   = "auth:clear-resets"
 	cmdQueueMonitor = "queue:monitor"
+	cmdCompletion   = "completion"
 )
 
 func For(command string, ref console.Ref) (Set, bool) {
@@ -135,6 +137,8 @@ func For(command string, ref console.Ref) (Set, bool) {
 		return Queues, true
 	case "queues":
 		return Queues, command == cmdQueueMonitor
+	case "shell":
+		return Shells, command == cmdCompletion
 	}
 	return 0, false
 }

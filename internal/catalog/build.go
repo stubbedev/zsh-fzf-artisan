@@ -28,6 +28,9 @@ const (
 	routesDir         = "routes"
 	consoleRoutes     = "console.php"
 	frameworkPackage  = "laravel/framework"
+	symfonyConsole    = "symfony/console"
+	completionScripts = "Resources"
+	completionPrefix  = "completion."
 	serviceProvider   = "ServiceProvider.php"
 	publishesNeedle   = "publishes"
 	schemaCreate      = "Schema::create("
@@ -98,6 +101,7 @@ func Build(in Inputs) (*Catalog, error) {
 	c[Queues] = b.queueNames(filepath.Join(dir, "config/queue.php"))
 	c[Providers], c[PublishTags] = b.providersAndTags(in)
 	c[FrameworkConfigs] = frameworkConfigs(in.Packages)
+	c[Shells] = completionShells(in.Packages)
 	return c, errors.Join(b.errs...)
 }
 
@@ -324,6 +328,26 @@ func frameworkConfigs(packages []autoload.Package) []string {
 		for _, e := range entries {
 			if !e.IsDir() && strings.HasSuffix(e.Name(), phpsrc.Extension) {
 				out = append(out, strings.TrimSuffix(e.Name(), phpsrc.Extension))
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func completionShells(packages []autoload.Package) []string {
+	for _, p := range packages {
+		if p.Name != symfonyConsole {
+			continue
+		}
+		entries, err := os.ReadDir(filepath.Join(p.Dir, completionScripts))
+		if err != nil {
+			return nil
+		}
+		var out []string
+		for _, e := range entries {
+			if shell, ok := strings.CutPrefix(e.Name(), completionPrefix); ok && !e.IsDir() {
+				out = append(out, shell)
 			}
 		}
 		return out

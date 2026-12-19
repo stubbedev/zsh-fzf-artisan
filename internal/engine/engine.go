@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
@@ -201,6 +202,9 @@ type valueSource struct {
 }
 
 func (v *valueSource) Static(ref console.Ref) []string {
+	if names, ok := v.commandNames(ref); ok {
+		return names
+	}
 	out := extract.Lookup(v.s.snap.Values, v.command, ref)
 	set, ok := catalog.For(v.command, ref)
 	if !ok {
@@ -222,6 +226,27 @@ func (v *valueSource) Static(ref console.Ref) []string {
 	return out
 }
 
+const (
+	commandHelp     = "help"
+	commandList     = "list"
+	argCommandName  = "command_name"
+	argNamespace    = "namespace"
+	globalNamespace = "_global"
+)
+
+func (v *valueSource) commandNames(ref console.Ref) ([]string, bool) {
+	if ref.Kind != console.KindArgument {
+		return nil, false
+	}
+	switch {
+	case ref.Name == argCommandName && (v.command == commandHelp || v.command == commandList):
+		return complete.Names(v.s.snap.Commands), true
+	case ref.Name == argNamespace && v.command == commandList:
+		return append([]string{globalNamespace}, complete.Namespaces(v.s.snap.Commands)...), true
+	}
+	return nil, false
+}
+
 func (v *valueSource) Native(key string) []string {
 	e := v.s.e
 	if !e.cfg.Native {
@@ -237,8 +262,10 @@ func (v *valueSource) Native(key string) []string {
 	defer cancel()
 	values, err := php.Complete(ctx, e.cfg.PHP, v.s.project, v.req.Words, v.req.Current)
 	if err != nil {
+		v.s.warn(err)
 		return nil
 	}
+	values = slices.DeleteFunc(values, func(s string) bool { return strings.HasPrefix(s, console.ShortcutPrefix) })
 	var b []byte
 	for _, value := range values {
 		b = append(b, value...)

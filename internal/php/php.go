@@ -24,7 +24,7 @@ const (
 	bashShell      = "-sbash"
 	apiVersion     = "-a1"
 	currentFlag    = "-c"
-	inputFlag      = "-i"
+	inputFlag      = "--input="
 	errRun         = "running %s %s: %w"
 	errEmptyOutput = "running %s %s: no output"
 )
@@ -55,10 +55,10 @@ func List(ctx context.Context, r Runner, p project.Project) ([]byte, error) {
 }
 
 func Complete(ctx context.Context, r Runner, p project.Project, words []string, current int) ([]string, error) {
-	args := make([]string, 0, 5+2*len(words))
+	args := make([]string, 0, 5+len(words))
 	args = append(args, completeCmd, noInteraction, bashShell, apiVersion, currentFlag+strconv.Itoa(max(current-1, 0)))
 	for _, w := range words {
-		args = append(args, inputFlag, w)
+		args = append(args, inputFlag+w)
 	}
 	out, err := r.Run(ctx, p, args...)
 	if err != nil {
