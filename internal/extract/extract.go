@@ -7,6 +7,7 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/token"
 
+	"github.com/stubbedev/zsh-fzf-artisan/internal/closures"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 )
@@ -25,9 +26,6 @@ const (
 	methodGetOption     = "getoption"
 	methodPromptMissing = "promptformissingargumentsusing"
 
-	artisanFacade  = "Artisan"
-	artisanCommand = "command"
-
 	attrArgument = `Symfony\Component\Console\Attribute\Argument`
 	attrOption   = `Symfony\Component\Console\Attribute\Option`
 	attrName     = "name"
@@ -44,12 +42,12 @@ func Extract(lib *phpsrc.Library, sources []Source) Values {
 		a := &analysis{lib: lib, file: f, out: out, methodParams: map[string][]binding{}, pending: map[ast.NodeID]scope{}}
 		root := f.Tree.Program().Node()
 		if src.Command != "" {
-			closure, sig, ok := a.closureCommand(src.Command)
-			if !ok {
+			c, ok := closures.Find(f, src.Command)
+			if !ok || c.Closure.IsNil() {
 				continue
 			}
-			a.closureSignature = sig
-			root = closure.Node()
+			a.closureSignature = c.Definition
+			root = c.Closure.Node()
 		}
 		a.run(root)
 		queue = append(queue, a.delegations...)
@@ -527,31 +525,4 @@ func (a *analysis) recordMethodParams(call ast.MethodCall) {
 	if len(bound) > 0 {
 		a.methodParams[name] = bound
 	}
-}
-
-func (a *analysis) closureCommand(command string) (ast.Closure, console.Command, bool) {
-	var found ast.Closure
-	var sig console.Command
-	ast.Walk(a.file.Tree.Program().Node(), func(n ast.Node) bool {
-		if !found.IsNil() {
-			return false
-		}
-		call, ok := ast.As[ast.StaticCall](n)
-		if !ok || phpsrc.ShortName(a.file.Class(call.Class())) != artisanFacade || !strings.EqualFold(a.file.Identifier(call.Name()), artisanCommand) {
-			return true
-		}
-		text, ok := a.file.String(a.file.Arg(call.Args(), 0, "signature"))
-		if !ok {
-			return true
-		}
-		parsed := console.ParseSignature(text)
-		if parsed.Name != command {
-			return true
-		}
-		if c, ok := ast.As[ast.Closure](a.file.Arg(call.Args(), 1, "callback")); ok {
-			found, sig = c, parsed
-		}
-		return false
-	})
-	return found, sig, !found.IsNil()
 }

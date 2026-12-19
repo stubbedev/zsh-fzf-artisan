@@ -12,7 +12,6 @@ import (
 )
 
 const (
-	methodConstruct = "__construct"
 	methodConfigure = "configure"
 
 	callSetName        = "setname"
@@ -102,7 +101,7 @@ func evaluate(lib *phpsrc.Library, cache traitCache, levels []level, own int, de
 			def.options.offer(slices.Concat(opts...), true)
 		}
 	}
-	e.call(0, methodConstruct, 0)
+	e.call(0, phpsrc.Constructor, 0)
 	if !e.configured {
 		e.call(0, methodConfigure, 0)
 	}
@@ -519,7 +518,7 @@ func (e *evaluator) text(fr frame, v value) (string, bool) {
 		return l + r, lok && rok
 	case ast.KindClassConstFetch:
 		fetch := ast.Narrow[ast.ClassConstFetch](v.e)
-		if v.f.Identifier(fetch.Name()) == classConstant {
+		if v.f.Identifier(fetch.Name()) == phpsrc.ClassKeyword {
 			name := v.f.Class(fetch.Class())
 			return name, !phpsrc.IsRelativeClass(name)
 		}

@@ -22,7 +22,6 @@ const (
 
 	propValue = "value"
 	propName  = "name"
-	propClass = "class"
 
 	methodCases = "cases"
 	paramKey    = "key"
@@ -300,7 +299,7 @@ func (a *analysis) scalars(c ctx, e ast.Expr) []string {
 		if !ok {
 			return nil
 		}
-		if name == propClass {
+		if name == phpsrc.ClassKeyword {
 			return nil
 		}
 		at, value, ok := a.constant(owner, name)

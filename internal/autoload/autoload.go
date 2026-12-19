@@ -11,9 +11,14 @@ import (
 
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/hostfs"
+
+	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
 const (
+	FrameworkPackage = "laravel/framework"
+	ConsolePackage   = "symfony/console"
+
 	appNamespace = `App\`
 	appDir       = "app"
 
@@ -66,7 +71,7 @@ func (a *Autoload) Locate(fqn string) string {
 
 func (a *Autoload) VendorDir() string {
 	if a.composer == nil {
-		return filepath.Join(a.projectDir, "vendor")
+		return filepath.Join(a.projectDir, project.VendorDir)
 	}
 	return a.composer.VendorDir()
 }

@@ -12,11 +12,10 @@ import (
 const (
 	maxDelegation = 2
 
-	fnApp        = "app"
-	fnResolve    = "resolve"
-	methodMake   = "make"
-	methodMakeW  = "makewith"
-	propClassKey = "class"
+	fnApp       = "app"
+	fnResolve   = "resolve"
+	methodMake  = "make"
+	methodMakeW = "makewith"
 )
 
 type delegation struct {
@@ -111,7 +110,7 @@ func (a *analysis) concrete(name string) string {
 
 func (a *analysis) classArg(e ast.Expr) string {
 	fetch, ok := ast.As[ast.ClassConstFetch](e)
-	if !ok || a.file.Identifier(fetch.Name()) != propClassKey {
+	if !ok || a.file.Identifier(fetch.Name()) != phpsrc.ClassKeyword {
 		return ""
 	}
 	return a.concrete(a.file.Class(fetch.Class()))
@@ -148,7 +147,7 @@ func (a *analysis) propertyClass(name string) string {
 			}
 		case ast.KindMethod:
 			method := ast.Narrow[ast.Method](m)
-			if !strings.EqualFold(a.file.Text(method.Name().Node()), methodConstructor) {
+			if !strings.EqualFold(a.file.Text(method.Name().Node()), phpsrc.Constructor) {
 				continue
 			}
 			for _, p := range method.Params().All() {
@@ -160,8 +159,6 @@ func (a *analysis) propertyClass(name string) string {
 	}
 	return ""
 }
-
-const methodConstructor = "__construct"
 
 func delegate(lib *phpsrc.Library, d delegation, out Values) []delegation {
 	file, cls, ok := lib.Class(d.class)

@@ -17,6 +17,7 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/closures"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
@@ -24,26 +25,18 @@ import (
 )
 
 const (
-	laravelCommand  = `Illuminate\Console\Command`
-	symfonyCommand  = `Symfony\Component\Console\Command\Command`
-	asCommand       = `Symfony\Component\Console\Attribute\AsCommand`
-	frameworkPkg    = "laravel/framework"
-	symfonyConsole  = "symfony/console"
-	appDir          = "app"
-	consoleRoutes   = "routes/console.php"
-	bootstrapApp    = "bootstrap/app.php"
-	consoleKernel   = "app/Console/Kernel.php"
-	commandSuffix   = "Command.php"
-	commandsDir     = "Commands"
-	commandDir      = "Command"
-	classConstant   = "class"
-	maxLineage      = 8
-	envOption       = "env"
-	envDescription  = "The environment the command should run under"
-	artisanFacade   = "Artisan"
-	artisanCommand  = "command"
-	closurePurpose  = "purpose"
-	closureDescribe = "describe"
+	laravelCommand = `Illuminate\Console\Command`
+	symfonyCommand = `Symfony\Component\Console\Command\Command`
+	asCommand      = `Symfony\Component\Console\Attribute\AsCommand`
+	appDir         = "app"
+	bootstrapApp   = "bootstrap/app.php"
+	consoleKernel  = "app/Console/Kernel.php"
+	commandSuffix  = "Command.php"
+	commandsDir    = "Commands"
+	commandDir     = "Command"
+	maxLineage     = 8
+	envOption      = "env"
+	envDescription = "The environment the command should run under"
 
 	errRead = "reading %s: %w"
 )
@@ -146,7 +139,7 @@ func parseCandidate(path string) (*phpsrc.File, error) {
 }
 
 func laravelPackage(p autoload.Package) bool {
-	return p.Name == frameworkPkg || p.Name == symfonyConsole || len(p.Providers) > 0
+	return p.Name == autoload.FrameworkPackage || p.Name == autoload.ConsolePackage || len(p.Providers) > 0
 }
 
 func (d *discoverer) appPaths() []string {
@@ -166,7 +159,7 @@ func (d *discoverer) registered() []string {
 		}
 		ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
 			fetch, ok := ast.As[ast.ClassConstFetch](n)
-			if !ok || f.Identifier(fetch.Name()) != classConstant {
+			if !ok || f.Identifier(fetch.Name()) != phpsrc.ClassKeyword {
 				return true
 			}
 			if path := d.in.Library.Locate(f.Class(fetch.Class())); path != "" {
@@ -239,52 +232,15 @@ func (d *discoverer) add(cmd console.Command, sources []extract.Source) {
 }
 
 func (d *discoverer) closures() {
-	path := d.in.Project.Path(consoleRoutes)
+	path := d.in.Project.Path(project.ConsoleRoutes)
 	f, err := d.in.Library.Open(path)
 	if err != nil {
 		return
 	}
-	ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
-		stmt, ok := ast.As[ast.ExprStmt](n)
-		if !ok {
-			return true
+	for _, c := range closures.Commands(f) {
+		if !d.seen[c.Definition.Name] {
+			d.add(c.Definition, []extract.Source{{Path: path, Command: c.Definition.Name}})
 		}
-		cmd, ok := closureCommand(f, stmt.Expr())
-		if ok && !d.seen[cmd.Name] {
-			d.add(cmd, []extract.Source{{Path: path, Command: cmd.Name}})
-		}
-		return false
-	})
-}
-
-func closureCommand(f *phpsrc.File, e ast.Expr) (console.Command, bool) {
-	description := ""
-	for {
-		switch e.Kind() {
-		case ast.KindMethodCall:
-			call := ast.Narrow[ast.MethodCall](e)
-			switch strings.ToLower(f.Identifier(call.Name())) {
-			case closurePurpose, closureDescribe:
-				if s, ok := f.String(f.Arg(call.Args(), 0, "description")); ok && description == "" {
-					description = s
-				}
-			}
-			e = call.Object()
-			continue
-		case ast.KindStaticCall:
-			call := ast.Narrow[ast.StaticCall](e)
-			if phpsrc.ShortName(f.Class(call.Class())) != artisanFacade || !strings.EqualFold(f.Identifier(call.Name()), artisanCommand) {
-				return console.Command{}, false
-			}
-			sig, ok := f.String(f.Arg(call.Args(), 0, "signature"))
-			if !ok {
-				return console.Command{}, false
-			}
-			cmd := console.ParseSignature(sig)
-			cmd.Description = console.Clean(description)
-			return cmd, cmd.Name != ""
-		}
-		return console.Command{}, false
 	}
 }
 

@@ -15,6 +15,8 @@ import (
 const (
 	Extension = ".php"
 
+	ClassKeyword   = "class"
+	Constructor    = "__construct"
 	VariablePrefix = "$"
 	This           = VariablePrefix + "this"
 	Self           = "self"

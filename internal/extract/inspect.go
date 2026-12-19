@@ -336,7 +336,7 @@ func (a *analysis) ruleValues(c ctx, e ast.Expr) []string {
 
 func (a *analysis) enumOfClassArg(c ctx, e ast.Expr) []string {
 	fetch, ok := ast.As[ast.ClassConstFetch](e)
-	if !ok || c.file.Identifier(fetch.Name()) != propClass {
+	if !ok || c.file.Identifier(fetch.Name()) != phpsrc.ClassKeyword {
 		return nil
 	}
 	enum, ok := a.classOf(c, fetch.Class())

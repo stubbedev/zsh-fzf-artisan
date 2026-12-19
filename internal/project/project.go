@@ -9,10 +9,11 @@ import (
 )
 
 const (
-	ArtisanFile = "artisan"
-	phpExt      = ".php"
-	vendorDir   = "vendor"
-	nodeModules = "node_modules"
+	ArtisanFile   = "artisan"
+	ConsoleRoutes = "routes/console.php"
+	VendorDir     = "vendor"
+	phpExt        = ".php"
+	nodeModules   = "node_modules"
 
 	errResolve = "resolving %s: %w"
 	errMissing = "no %s file in %s or any parent directory"
@@ -49,7 +50,7 @@ func Find(cwd string) (Project, error) {
 func (p Project) Path(rel string) string { return filepath.Join(p.Dir, filepath.FromSlash(rel)) }
 
 func Ignored(name string) bool {
-	return strings.HasPrefix(name, ".") || name == vendorDir || name == nodeModules
+	return strings.HasPrefix(name, ".") || name == VendorDir || name == nodeModules
 }
 
 func IsPHP(name string) bool { return strings.HasSuffix(name, phpExt) }

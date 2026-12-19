@@ -26,10 +26,7 @@ const (
 	configDir         = "config"
 	testsDir          = "tests"
 	routesDir         = "routes"
-	consoleRoutes     = "console.php"
 	queueConfig       = "config/queue.php"
-	frameworkPackage  = "laravel/framework"
-	symfonyConsole    = "symfony/console"
 	completionScripts = "Resources"
 	completionPrefix  = "completion."
 	serviceProvider   = "ServiceProvider.php"
@@ -112,7 +109,7 @@ func sources() []source {
 		one(Tables, func(b *builder, in Inputs) []string { return b.tableNames(in.Project.Path(migrationsDir)) }),
 		one(Suites, func(b *builder, in Inputs) []string { return b.testsuiteNames(in.Project.Dir) }),
 		two(RouteNames, RouteURIs, func(b *builder, in Inputs) ([]string, []string) {
-			return b.routes(in.Project.Path(routesDir))
+			return b.routes(in.Project.Path(routesDir), in.Project.Path(project.ConsoleRoutes))
 		}),
 		one(Queues, func(b *builder, in Inputs) []string { return b.queueNames(in.Project.Path(queueConfig)) }),
 		two(Providers, PublishTags, func(b *builder, in Inputs) ([]string, []string) { return b.providersAndTags(in) }),
@@ -361,7 +358,7 @@ func stringOrEnvDefault(f *phpsrc.File, e ast.Expr) (string, bool) {
 
 func frameworkConfigs(packages []autoload.Package) []string {
 	for _, p := range packages {
-		if p.Name != frameworkPackage {
+		if p.Name != autoload.FrameworkPackage {
 			continue
 		}
 		entries, err := os.ReadDir(filepath.Join(p.Dir, configDir))
@@ -381,7 +378,7 @@ func frameworkConfigs(packages []autoload.Package) []string {
 
 func completionShells(packages []autoload.Package) []string {
 	for _, p := range packages {
-		if p.Name != symfonyConsole {
+		if p.Name != autoload.ConsolePackage {
 			continue
 		}
 		entries, err := os.ReadDir(filepath.Join(p.Dir, completionScripts))
@@ -424,7 +421,7 @@ func (b *builder) providersAndTags(in Inputs) ([]string, []string) {
 				scan(path)
 			}
 		}
-		if p.Name == frameworkPackage {
+		if p.Name == autoload.FrameworkPackage {
 			project.WalkPHP(p.Dir, func(path string) {
 				if strings.HasSuffix(path, serviceProvider) {
 					scan(path)
@@ -460,11 +457,11 @@ func publishTags(f *phpsrc.File, out map[string]struct{}) {
 	})
 }
 
-func (b *builder) routes(dir string) ([]string, []string) {
+func (b *builder) routes(dir, consoleRoutes string) ([]string, []string) {
 	names := map[string]struct{}{}
 	uris := map[string]struct{}{}
 	project.WalkPHP(dir, func(path string) {
-		if filepath.Base(path) == consoleRoutes {
+		if path == consoleRoutes {
 			return
 		}
 		b.parse(path, func(f *phpsrc.File) {

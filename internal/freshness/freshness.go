@@ -20,7 +20,7 @@ const (
 
 var (
 	commandFiles = []string{
-		"composer.lock", "vendor/composer/installed.json", "routes/console.php", "bootstrap/app.php",
+		"composer.lock", "vendor/composer/installed.json", project.ConsoleRoutes, "bootstrap/app.php",
 		"bootstrap/providers.php", "config/app.php", "app/Console/Kernel.php",
 	}
 	catalogDirs = []string{
