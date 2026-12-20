@@ -1,7 +1,6 @@
 package catalog
 
 import (
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -84,19 +83,15 @@ type configFacts struct {
 var configCodec = factCodec[configFacts]{scan: scanConfig, read: readConfig}
 
 func (b *builder) config(p project.Project) [][]complete.Candidate {
-	dir := p.Path(project.ConfigDir)
-	entries, err := os.ReadDir(dir)
-	b.note(err)
 	keys := map[string]string{}
 	var files []cache.Dep
-	for _, e := range entries {
-		name := e.Name()
-		if e.IsDir() || !strings.HasSuffix(name, phpsrc.Extension) {
+	for _, f := range b.walker.Tree(p.Path(project.ConfigDir)).TopFiles() {
+		name := filepath.Base(f.Path)
+		if !strings.HasSuffix(name, phpsrc.Extension) {
 			continue
 		}
-		path := filepath.Join(dir, name)
-		keys[strings.TrimSuffix(name, phpsrc.Extension)] = relative(p.Dir, path)
-		files = append(files, cache.Dep{Path: path, Stamp: cache.StampOf(path)})
+		keys[strings.TrimSuffix(name, phpsrc.Extension)] = relative(p.Dir, f.Path)
+		files = append(files, f)
 	}
 	queues := map[string]struct{}{}
 	out := make([][]complete.Candidate, sectionsAt+len(configSections))

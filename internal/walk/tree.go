@@ -79,6 +79,16 @@ func (t *Tree) Newest() int64 {
 
 func (t *Tree) Files() []cache.Dep { return t.appendFiles(make([]cache.Dep, 0, t.count())) }
 
+func (t *Tree) TopFiles() []cache.Dep {
+	out := make([]cache.Dep, 0, len(t.entries))
+	for _, e := range t.entries {
+		if e.dir == nil {
+			out = append(out, cache.Dep{Path: join(t.path, e.name), Stamp: e.stamp})
+		}
+	}
+	return out
+}
+
 func (t *Tree) count() int {
 	n := 0
 	for _, e := range t.entries {

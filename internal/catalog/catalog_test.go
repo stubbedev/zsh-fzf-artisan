@@ -14,6 +14,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
 )
@@ -31,6 +32,9 @@ const (
 	errDescribed   = "Values after Encode = %+v, want %+v"
 	errValues      = "%s %s %s = %q, want %q"
 	errConfigKeys  = "config keys %q lack %q"
+	errLateConfig  = "config keys %q include %q, written after the walker took config/"
+	lateConfig     = "late"
+	lateSource     = "<?php return ['key' => 1];"
 	errKind        = "unknown kind %q"
 	errTable       = "TableOf(%q) = %q, want %q"
 	errBuildSet    = "BuildSet(%d) = %+v, want %+v from Build"
@@ -190,5 +194,28 @@ func TestCountsMatchValues(t *testing.T) {
 	}
 	if !maps.Equal(got, want) {
 		t.Errorf(errCounts, got, want)
+	}
+}
+
+func TestConfigKeysComeFromTheWalkersTree(t *testing.T) {
+	t.Parallel()
+
+	in := inputs(t)
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(in.Project.Dir)); err != nil {
+		t.Fatal(err)
+	}
+	in.Project = project.Project{Dir: dir, Artisan: filepath.Join(dir, project.ArtisanFile)}
+	in.Walker.Tree(in.Project.Path(project.ConfigDir))
+	if err := os.WriteFile(filepath.Join(in.Project.Path(project.ConfigDir), lateConfig+phpsrc.Extension), []byte(lateSource), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config, _ := catalog.For(ref(t, casefile.Fixed(t, configRefCases, refFields)[0]))
+	got, err := catalog.BuildSet(in, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keys := values(got); slices.Contains(keys, lateConfig) {
+		t.Errorf(errLateConfig, keys, lateConfig)
 	}
 }
