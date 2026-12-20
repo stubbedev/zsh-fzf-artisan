@@ -23,6 +23,8 @@ const (
 	errUnknownCommand = "unknown command %q"
 
 	EnvNative = "ARTISAN_COMP_NATIVE"
+	EnvMatch  = "_ARTISAN_COMP_MATCH"
+	EnvWord   = "_ARTISAN_COMP_WORD"
 
 	doctorVersion     = "artisan-comp %s\n"
 	doctorPHP         = "php:          %s (%s)%s\n"
@@ -60,11 +62,11 @@ func (e *Engine) Describe(cwd, name string, w io.Writer) error {
 			return errors.Join(err, s.closeWarnings())
 		}
 	}
-	cmd, ok := console.Lookup(s.snap.Defs, name)
+	cmd, ok := s.command(name)
 	if !ok {
 		return errors.Join(fmt.Errorf(errUnknownCommand, name), s.closeWarnings())
 	}
-	if _, err := w.Write(complete.Describe(&cmd)); err != nil {
+	if _, err := w.Write(complete.Describe(&cmd, console.DecodeOptions(s.snap.Globals))); err != nil {
 		return errors.Join(err, s.closeWarnings())
 	}
 	s.flushWarnings()

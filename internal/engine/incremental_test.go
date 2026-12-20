@@ -1,0 +1,349 @@
+package engine_test
+
+import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stubbedev/php-parser-go/token"
+
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/discover"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/engine"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/snapshot"
+)
+
+const (
+	incrementalProject = "incremental/project"
+	incrementalEdits   = "incremental/edits"
+	incrementalCases   = "incremental.cases"
+	memoHitCases       = "memo_hits.cases"
+	memoHitFields      = 3
+	memoTouchCases     = "memo_touches.cases"
+
+	extJSON = ".json"
+	extLock = ".lock"
+	extXML  = ".xml"
+
+	opEdit   = "edit"
+	opAdd    = "add"
+	opDelete = "delete"
+	opRename = "rename"
+
+	benchTestsDir   = "tests"
+	benchConsoleDir = "app/Console"
+	benchTest       = "test"
+	benchNothing    = "nothing"
+	benchCommand    = "command"
+
+	errUnknownOp   = "unknown operation %q"
+	errDiverged    = "after %v: incremental snapshot differs from a full rebuild\nincremental %q\nfull        %q"
+	errMemoUnused  = "after rewriting %s in place: incremental snapshot changed, want the memoized facts\nbefore %q\nafter  %q"
+	errFullBlind   = "after rewriting %s in place: a full rebuild saw no change, the case proves nothing"
+	errNoBenchFile = "no PHP file under %s to touch"
+
+	errCorruptUnreported = "Refresh over corrupt memos = %v, want an error wrapping cache.ErrCorrupt"
+	errCorruptKept       = "the memos stayed corrupt after a refresh: %v"
+)
+
+var copiedExtensions = []string{phpsrc.Extension, extJSON, extLock, extXML}
+
+type clock struct{ now time.Time }
+
+func (c *clock) Now() time.Time { return c.now }
+
+func staticEngine(tb testing.TB, dir cache.Dir, now func() time.Time) *engine.Engine {
+	tb.Helper()
+	return engine.New(engine.Config{
+		Cache:     dir,
+		Version:   testVersion,
+		PHP:       &fakePHP{err: errNoPHP},
+		Now:       now,
+		Spawn:     func([]string) error { return nil },
+		Warn:      func(err error) { tb.Error(err) },
+		LookupEnv: noEnv,
+	})
+}
+
+func refreshStatic(tb testing.TB, e *engine.Engine, app string) {
+	tb.Helper()
+	if err := e.Refresh(app); err != nil && !errors.Is(err, errNoPHP) {
+		tb.Fatalf(errRefreshOnlyPHP, err)
+	}
+}
+
+func refreshed(tb testing.TB, e *engine.Engine, dir cache.Dir, app string) snapshot.Snapshot {
+	tb.Helper()
+	refreshStatic(tb, e, app)
+	data, err := os.ReadFile(dir.Project(app, testVersion).Path(cache.SuffixSnapshot))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	snap, err := snapshot.Decode(data)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	snap.DefsAt, snap.ValuesAt, snap.CatalogAt, snap.RuntimeAt, snap.MigrationsAt = 0, 0, 0, 0, 0
+	return snap
+}
+
+func sections(snap snapshot.Snapshot) map[string]string {
+	out := map[string]string{}
+	v := reflect.ValueOf(snap)
+	for i := range v.NumField() {
+		if data, ok := reflect.TypeAssert[[]byte](v.Field(i)); ok {
+			out[v.Type().Field(i).Name] = string(data)
+		}
+	}
+	return out
+}
+
+func copyProject(tb testing.TB, src string, keep func(name string) bool, mtime time.Time) string {
+	tb.Helper()
+	dst := tb.TempDir()
+	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		switch {
+		case d.IsDir() && path != src && project.Ignored(d.Name()) && d.Name() != project.VendorDir:
+			return filepath.SkipDir
+		case d.IsDir():
+			return os.MkdirAll(target, 0o755)
+		case !d.Type().IsRegular() || !keep(d.Name()):
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
+	if err != nil {
+		tb.Fatal(err)
+	}
+	if err := age(dst, mtime); err != nil {
+		tb.Fatal(err)
+	}
+	p, err := project.Find(dst)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return p.Dir
+}
+
+func age(dir string, mtime time.Time) error {
+	return filepath.WalkDir(dir, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Chtimes(path, mtime, mtime)
+	})
+}
+
+func keepAll(string) bool { return true }
+
+func keepSources(name string) bool {
+	if strings.HasPrefix(name, discover.EnvFile) || name == project.ArtisanFile {
+		return true
+	}
+	for _, ext := range copiedExtensions {
+		if strings.HasSuffix(name, ext) {
+			return true
+		}
+	}
+	return false
+}
+
+func mutate(t *testing.T, app string, c []string, mtime time.Time) {
+	t.Helper()
+	path := filepath.Join(app, filepath.FromSlash(c[1]))
+	touched := []string{path, filepath.Dir(path)}
+	var err error
+	switch c[0] {
+	case opEdit, opAdd:
+		err = os.WriteFile(path, readFixture(t, filepath.Join(incrementalEdits, c[2])), 0o644)
+	case opDelete:
+		err = os.Remove(path)
+		touched = touched[1:]
+	case opRename:
+		to := filepath.Join(app, filepath.FromSlash(c[2]))
+		err = os.Rename(path, to)
+		touched = []string{to, filepath.Dir(to), filepath.Dir(path)}
+	default:
+		t.Fatalf(errUnknownOp, c[0])
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range touched {
+		if err := os.Chtimes(p, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func rewriteInPlace(t *testing.T, path string, data []byte) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.Write(data)
+	if err := errors.Join(err, f.Close(), os.Chtimes(path, info.ModTime(), info.ModTime())); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type fixtureRun struct {
+	app   string
+	clock *clock
+	dir   cache.Dir
+	e     *engine.Engine
+}
+
+func newFixtureRun(t *testing.T) *fixtureRun {
+	t.Helper()
+	built := time.Now().Add(-time.Hour).Truncate(time.Second)
+	r := &fixtureRun{
+		app:   copyProject(t, filepath.Join(casefile.Dir, incrementalProject), keepAll, built.Add(-time.Hour)),
+		clock: &clock{built},
+		dir:   cache.Dir(t.TempDir()),
+	}
+	r.e = staticEngine(t, r.dir, r.clock.Now)
+	r.refreshed(t)
+	return r
+}
+
+func (r *fixtureRun) step() time.Time {
+	r.clock.now = r.clock.now.Add(time.Minute)
+	return r.clock.now.Add(-30 * time.Second)
+}
+
+func (r *fixtureRun) touch(t *testing.T, rel string) {
+	t.Helper()
+	mtime := r.step()
+	if err := os.Chtimes(filepath.Join(r.app, filepath.FromSlash(rel)), mtime, mtime); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (r *fixtureRun) refreshed(t *testing.T) snapshot.Snapshot {
+	t.Helper()
+	return refreshed(t, r.e, r.dir, r.app)
+}
+
+func (r *fixtureRun) full(t *testing.T) snapshot.Snapshot {
+	t.Helper()
+	dir := cache.Dir(t.TempDir())
+	return refreshed(t, staticEngine(t, dir, r.clock.Now), dir, r.app)
+}
+
+func TestIncrementalRefreshMatchesFullRebuild(t *testing.T) {
+	t.Parallel()
+
+	r := newFixtureRun(t)
+	var last snapshot.Snapshot
+	for _, op := range casefile.Read(t, incrementalCases) {
+		mutate(t, r.app, op, r.step())
+		got, want := r.refreshed(t), r.full(t)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf(errDiverged, op, sections(got), sections(want))
+		}
+		last = got
+	}
+	for _, hit := range casefile.Fixed(t, memoHitCases, memoHitFields) {
+		rewriteInPlace(t, filepath.Join(r.app, filepath.FromSlash(hit[0])), readFixture(t, filepath.Join(incrementalEdits, hit[1])))
+		r.touch(t, hit[2])
+		if got := r.refreshed(t); !reflect.DeepEqual(got, last) {
+			t.Errorf(errMemoUnused, hit[0], sections(last), sections(got))
+		}
+		if reflect.DeepEqual(r.full(t), last) {
+			t.Errorf(errFullBlind, hit[0])
+		}
+	}
+}
+
+func TestCorruptMemoIsReportedAndRebuilt(t *testing.T) {
+	t.Parallel()
+
+	r := newFixtureRun(t)
+	memos := []string{cache.SuffixCatalogMemo, cache.SuffixCommandsMemo, cache.SuffixValuesMemo}
+	for _, suffix := range memos {
+		if err := os.WriteFile(r.dir.Project(r.app, testVersion).Path(suffix), []byte(suffix), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, rel := range casefile.Strings(t, memoTouchCases) {
+		r.touch(t, rel)
+	}
+	if err := r.e.Refresh(r.app); !errors.Is(err, cache.ErrCorrupt) {
+		t.Fatalf(errCorruptUnreported, err)
+	}
+	if got, want := refreshed(t, r.e, r.dir, r.app), r.full(t); !reflect.DeepEqual(got, want) {
+		t.Fatalf(errDiverged, memos, sections(got), sections(want))
+	}
+	for _, rel := range casefile.Strings(t, memoTouchCases) {
+		r.touch(t, rel)
+	}
+	if err := r.e.Refresh(r.app); errors.Is(err, cache.ErrCorrupt) {
+		t.Fatalf(errCorruptKept, err)
+	}
+}
+
+func BenchmarkRefreshIncremental(b *testing.B) {
+	src, _ := benchApp(b)
+	app := copyProject(b, src, keepSources, time.Now().Add(-time.Hour))
+	e := benchEngine(b, cache.Dir(b.TempDir()))
+	refresh(b, e, app)
+	b.Run(benchNothing, func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			refreshStatic(b, e, app)
+		}
+	})
+	for _, c := range [][2]string{{benchTest, benchTestsDir}, {benchCommand, benchConsoleDir}} {
+		file := firstPHP(filepath.Join(app, filepath.FromSlash(c[1])))
+		if file == token.TextNone {
+			b.Logf(errNoBenchFile, c[1])
+			continue
+		}
+		b.Run(c[0], func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				now := time.Now()
+				if err := os.Chtimes(file, now, now); err != nil {
+					b.Fatal(err)
+				}
+				refreshStatic(b, e, app)
+			}
+		})
+	}
+}
+
+func firstPHP(dir string) string {
+	var first string
+	project.WalkPHP(dir, func(path string) {
+		if first == token.TextNone {
+			first = path
+		}
+	})
+	return first
+}

@@ -7,6 +7,7 @@ import (
 	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
@@ -20,27 +21,48 @@ type modelClass struct {
 	concrete bool
 }
 
+type namedModel struct {
+	name string
+	modelClass
+}
+
+var modelCodec = factCodec[[]namedModel]{scan: scanModels, read: readModels}
+
+func scanModels(f *phpsrc.File, enc *cache.Encoder) {
+	var models []namedModel
+	for _, c := range f.ClassLikes() {
+		if c.Enum {
+			continue
+		}
+		m := namedModel{c.Name, modelClass{extends: c.Extends, concrete: !c.Abstract}}
+		if table, ok := f.Property(c, tableProperty); ok {
+			m.table, _ = f.String(table)
+		}
+		models = append(models, m)
+	}
+	enc.Int(len(models))
+	for _, m := range models {
+		enc.String(m.name)
+		enc.String(m.extends)
+		enc.String(m.table)
+		enc.Bool(m.concrete)
+	}
+}
+
+func readModels(dec *cache.Decoder) []namedModel {
+	models := make([]namedModel, dec.Len())
+	for i := range models {
+		models[i] = namedModel{dec.String(), modelClass{extends: dec.String(), table: dec.String(), concrete: dec.Bool()}}
+	}
+	return models
+}
+
 func (b *builder) models(p project.Project) []complete.Candidate {
-	var paths []string
-	project.WalkPHP(p.Path(project.ModelsDir), func(path string) { paths = append(paths, path) })
-	scans, err := phpsrc.InspectAll(paths,
-		func() map[string]modelClass { return map[string]modelClass{} },
-		func(classes map[string]modelClass, f *phpsrc.File) {
-			for _, c := range f.ClassLikes() {
-				if c.Enum {
-					continue
-				}
-				m := modelClass{extends: c.Extends, concrete: !c.Abstract}
-				if table, ok := f.Property(c, tableProperty); ok {
-					m.table, _ = f.String(table)
-				}
-				classes[c.Name] = m
-			}
-		})
-	b.note(err)
 	classes := map[string]modelClass{}
-	for _, scan := range scans {
-		maps.Copy(classes, scan)
+	for _, file := range memoized(b, memoModels, phpsrc.WalkTree(p.Path(project.ModelsDir)).Files(), modelCodec) {
+		for _, m := range file.facts {
+			classes[m.name] = m.modelClass
+		}
 	}
 	tables := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(classes)) {

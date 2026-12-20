@@ -34,11 +34,31 @@ func Encode(commands []Command) []byte {
 		for _, a := range c.Arguments {
 			writeRecord(&b, recordArgument, a.Name, flags(flag(a.Required, flagRequired), flag(a.Array, flagArray)), a.Description)
 		}
-		for _, o := range c.Options {
-			writeRecord(&b, recordOption, o.Name, flags(flag(o.AcceptValue, flagAcceptValue), flag(o.ValueRequired, flagValueRequired), flag(o.Multiple, flagMultiple)), strings.Join(o.Shortcuts, listSeparator), o.Default, o.Description)
-		}
+		writeOptions(&b, c.Options)
 	}
 	return b.Bytes()
+}
+
+func EncodeOptions(options []Option) []byte {
+	var b bytes.Buffer
+	writeOptions(&b, options)
+	return b.Bytes()
+}
+
+func writeOptions(b *bytes.Buffer, options []Option) {
+	for _, o := range options {
+		writeRecord(b, recordOption, o.Name, flags(flag(o.AcceptValue, flagAcceptValue), flag(o.ValueRequired, flagValueRequired), flag(o.Multiple, flagMultiple)), strings.Join(o.Shortcuts, listSeparator), o.Default, o.Description)
+	}
+}
+
+func DecodeOptions(data []byte) []Option {
+	var options []Option
+	for line := range snapshot.Records(data) {
+		if line[0] == recordOption {
+			options = append(options, decodeOption(splitFields(line)))
+		}
+	}
+	return options
 }
 
 func writeRecord(b *bytes.Buffer, kind byte, fields ...string) {

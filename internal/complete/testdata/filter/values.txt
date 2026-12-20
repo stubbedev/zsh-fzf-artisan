@@ -1,0 +1,5 @@
+Artisan --filter
+--filter=Tests\Feature\UserTest	class
+--filter=Tests\Unit\user_name_test	class
+--filter=Tests\Unit\MathTest	class
+--filter=adds numbers	Pest

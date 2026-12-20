@@ -10,7 +10,6 @@ import (
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
-	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
 )
 
@@ -55,7 +54,7 @@ func (e *Engine) Complete(cwd string, req complete.Request, w io.Writer) error {
 	}
 	out, err := s.complete(req)
 	if err == nil {
-		_, err = w.Write(out)
+		_, err = w.Write(req.Filter.Apply(out))
 	}
 	if err != nil {
 		return errors.Join(err, s.closeWarnings())
@@ -78,14 +77,15 @@ func (s *session) complete(req complete.Request) ([]byte, error) {
 			s.warn(s.saveIfAbsent())
 		}
 	}()
-	line := req.Line()
-	if line.AtCommand() {
+	app := complete.NewApplication(s.snap.Globals)
+	line := req.Line(app)
+	if line.AtCommand(app) {
 		return s.snap.Commands, nil
 	}
 	if line.Command == token.TextNone {
-		return complete.Args(line, &complete.Application, &valueSource{s: s, req: req}), nil
+		return complete.Args(line, app.Command(), &valueSource{s: s, req: req}), nil
 	}
-	cmd, found := console.Lookup(s.snap.Defs, line.Command)
+	cmd, found := s.command(line.Command)
 	if !found {
 		return complete.Namespace(s.snap.Commands, line.Command), nil
 	}

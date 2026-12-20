@@ -17,24 +17,27 @@ import (
 )
 
 const (
-	casesExtension   = ".cases"
-	argsDir          = "args"
-	valuesDir        = "values"
-	listingDir       = "listing"
-	commandsFile     = "commands.json"
-	nativeKind       = "native"
-	scanPriorCases   = "scan_prior_words.cases"
-	valueFlagsCases  = "value_flags.cases"
-	optionUsedCases  = "option_used.cases"
-	argsCases        = "args.cases"
-	applicationCases = "application_args.cases"
-	appListingCases  = "application_listing.cases"
-	appFlagsCases    = "application_flags.cases"
-	lineCases        = "line.cases"
-	lineGolden       = "line"
-	commandsGolden   = "commands"
-	namespaceCases   = "namespace.cases"
-	pathLikeCases    = "path_like.cases"
+	casesExtension     = ".cases"
+	argsDir            = "args"
+	valuesDir          = "values"
+	listingDir         = "listing"
+	commandsFile       = "commands.json"
+	nativeKind         = "native"
+	scanPriorCases     = "scan_prior_words.cases"
+	valueFlagsCases    = "value_flags.cases"
+	optionUsedCases    = "option_used.cases"
+	argsCases          = "args.cases"
+	applicationCases   = "application_args.cases"
+	appListingCases    = "application_listing.cases"
+	appFlagsCases      = "application_flags.cases"
+	lineCases          = "line.cases"
+	lineGolden         = "line"
+	commandsGolden     = "commands"
+	namespaceCases     = "namespace.cases"
+	pathLikeCases      = "path_like.cases"
+	filterCases        = "filter.cases"
+	filterDir          = "filter"
+	matchingErrorCases = "matching_errors.cases"
 
 	lineFormat = "%s: %#v at command %v\n"
 
@@ -47,6 +50,7 @@ const (
 	errNoCommand  = "no command %q in %s"
 	errValueKind  = "%s: unknown value kind %q"
 	errDecode     = "decoding %s: %v"
+	errMatching   = "ParseMatching(%q) = %v, want an error"
 )
 
 func TestScanPriorWords(t *testing.T) {
@@ -137,9 +141,13 @@ func findCommand(tb testing.TB, commands []console.Command, name string) *consol
 	return &commands[i]
 }
 
+func application() *complete.Application {
+	return complete.NewApplication(console.EncodeOptions(console.GlobalOptions))
+}
+
 func args(tb testing.TB, cmd *console.Command, values, current string, words []string) string {
 	tb.Helper()
-	line := complete.Request{Words: words, Current: casefile.Int(tb, current)}.Line()
+	line := complete.Request{Words: words, Current: casefile.Int(tb, current)}.Line(application())
 	return string(complete.Args(line, cmd, readValues(tb, values)))
 }
 
@@ -168,7 +176,7 @@ func TestApplicationArgs(t *testing.T) {
 		t.Run(c[0], func(t *testing.T) {
 			t.Parallel()
 
-			golden.Check(t, goldenPath(argsDir, c[0]), args(t, &complete.Application, c[1], c[2], c[3:]))
+			golden.Check(t, goldenPath(argsDir, c[0]), args(t, application().Command(), c[1], c[2], c[3:]))
 		})
 	}
 }
@@ -178,7 +186,7 @@ func TestArgsBeforeTheCommandOffersApplicationOptions(t *testing.T) {
 
 	flags := casefile.Strings(t, appFlagsCases)
 	for _, c := range casefile.Read(t, appListingCases) {
-		got := args(t, &complete.Application, c[0], c[1], c[2:])
+		got := args(t, application().Command(), c[0], c[1], c[2:])
 		for _, flag := range flags {
 			if !strings.Contains(got, flag) {
 				t.Errorf(errMissing, flag, got)
@@ -192,8 +200,9 @@ func TestLine(t *testing.T) {
 
 	var got strings.Builder
 	for _, c := range casefile.Read(t, lineCases) {
-		line := complete.Request{Words: c[2:], Current: casefile.Int(t, c[1])}.Line()
-		fmt.Fprintf(&got, lineFormat, c[0], line, line.AtCommand())
+		app := application()
+		line := complete.Request{Words: c[2:], Current: casefile.Int(t, c[1])}.Line(app)
+		fmt.Fprintf(&got, lineFormat, c[0], line, line.AtCommand(app))
 	}
 	golden.Check(t, goldenPath(lineGolden), got.String())
 }
@@ -214,6 +223,37 @@ func TestPathLike(t *testing.T) {
 	for _, c := range casefile.Fixed(t, pathLikeCases, 2) {
 		if got, want := complete.PathLike(c[0]), casefile.Bool(t, c[1]); got != want {
 			t.Errorf(errPathLike, c[0], got, want)
+		}
+	}
+}
+
+func TestFilter(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range casefile.Fixed(t, filterCases, 4) {
+		t.Run(c[0], func(t *testing.T) {
+			t.Parallel()
+
+			input, err := os.ReadFile(filepath.Join(casefile.Dir, filterDir, c[1]))
+			if err != nil {
+				t.Fatal(err)
+			}
+			matching, err := complete.ParseMatching(c[2])
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := complete.Filter{Matching: matching, Typed: c[3]}.Apply(input)
+			golden.Check(t, goldenPath(filterDir, c[0]), string(got))
+		})
+	}
+}
+
+func TestParseMatchingRejectsUnknownNames(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range casefile.Strings(t, matchingErrorCases) {
+		if m, err := complete.ParseMatching(name); err == nil {
+			t.Errorf(errMatching, name, m)
 		}
 	}
 }

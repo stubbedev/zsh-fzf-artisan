@@ -7,9 +7,9 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/token"
 
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
-	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
 const (
@@ -179,26 +179,42 @@ func (rt route) describe() string {
 	return methods + textSpace + uri
 }
 
-func (b *builder) routes(dir, consoleRoutes string) ([]complete.Candidate, []complete.Candidate) {
+var routeCodec = factCodec[[]route]{scan: scanRoutes, read: readRoutes}
+
+func scanRoutes(f *phpsrc.File, enc *cache.Encoder) {
 	var routes []route
-	project.WalkPHP(dir, func(path string) {
-		if path == consoleRoutes {
-			return
-		}
-		b.parse(path, func(f *phpsrc.File) {
-			r := routeScan{f: f, routes: &routes}
-			for s := range f.Tree.Program().TopLevel() {
-				r.stmt(s.Node(), token.TextNone, token.TextNone)
-			}
-		})
-	})
+	r := routeScan{f: f, routes: &routes}
+	for s := range f.Tree.Program().TopLevel() {
+		r.stmt(s.Node(), token.TextNone, token.TextNone)
+	}
+	enc.Int(len(routes))
+	for _, rt := range routes {
+		enc.String(rt.name)
+		enc.Strings(rt.methods)
+		enc.String(rt.uri)
+		enc.Bool(rt.hasURI)
+	}
+}
+
+func readRoutes(dec *cache.Decoder) []route {
+	routes := make([]route, dec.Len())
+	for i := range routes {
+		routes[i] = route{name: dec.String(), methods: dec.Strings(), uri: dec.String(), hasURI: dec.Bool()}
+	}
+	return routes
+}
+
+func (b *builder) routes(dir, consoleRoutes string) ([]complete.Candidate, []complete.Candidate) {
+	files := slices.DeleteFunc(phpsrc.WalkTree(dir).Files(), func(f cache.Dep) bool { return f.Path == consoleRoutes })
 	names := map[string]string{}
 	uris := grouped{}
-	for _, rt := range routes {
-		if _, seen := names[rt.name]; !seen && !strings.HasSuffix(rt.name, routeNameSeparator) {
-			names[rt.name] = rt.describe()
+	for _, file := range memoized(b, memoRoutes, files, routeCodec) {
+		for _, rt := range file.facts {
+			if _, seen := names[rt.name]; !seen && !strings.HasSuffix(rt.name, routeNameSeparator) {
+				names[rt.name] = rt.describe()
+			}
+			uris.add(rt.uri, rt.name)
 		}
-		uris.add(rt.uri, rt.name)
 	}
 	return candidates(names), candidates(uris.joined())
 }

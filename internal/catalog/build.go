@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
@@ -25,6 +27,18 @@ const (
 	envBackup  = "backup"
 	envBak     = "bak"
 	envDist    = "dist"
+
+	errFact = "decoding the memoized facts of %s: %w"
+)
+
+const (
+	memoTests cache.MemoTable = iota
+	memoModels
+	memoTables
+	memoRoutes
+	memoConfig
+	memoProviders
+	memoFormats
 )
 
 var ignoredEnvs = []string{envExample, envBackup, envBak, envDist}
@@ -37,6 +51,7 @@ type Inputs struct {
 
 type builder struct {
 	errs []error
+	memo *cache.Memo
 }
 
 func (b *builder) note(err error) {
@@ -53,6 +68,67 @@ func (b *builder) read(path string) ([]byte, bool) {
 
 func (b *builder) parse(path string, use func(*phpsrc.File)) {
 	b.note(phpsrc.Inspect(path, use))
+}
+
+type factCodec[T any] struct {
+	scan func(*phpsrc.File, *cache.Encoder)
+	read func(*cache.Decoder) T
+}
+
+type fileFacts[T any] struct {
+	path  string
+	facts T
+}
+
+type fact[T any] struct {
+	data  string
+	facts T
+	err   error
+	ok    bool
+}
+
+func memoized[T any](b *builder, table cache.MemoTable, files []cache.Dep, codec factCodec[T]) []fileFacts[T] {
+	results := make([]fact[T], len(files))
+	scratch := make([]cache.Encoder, phpsrc.Workers(len(files)))
+	phpsrc.Each(len(files), func(w, i int) { results[i] = codec.fact(b.memo, table, files[i], &scratch[w]) })
+	out := make([]fileFacts[T], 0, len(files))
+	for i, r := range results {
+		b.note(r.err)
+		if !r.ok {
+			continue
+		}
+		b.memo.Add(table, files[i].Path, files[i:i+1], r.data)
+		out = append(out, fileFacts[T]{files[i].Path, r.facts})
+	}
+	return out
+}
+
+func (c factCodec[T]) fact(memo *cache.Memo, table cache.MemoTable, file cache.Dep, enc *cache.Encoder) fact[T] {
+	path, stamp := file.Path, file.Stamp
+	var stale error
+	if e, ok := memo.Lookup(table, path); ok && e.Fresh(func(string) cache.Stamp { return stamp }) {
+		facts, err := c.decode(e.Data())
+		if err == nil {
+			return fact[T]{data: e.Data(), facts: facts, ok: true}
+		}
+		stale = fmt.Errorf(errFact, path, err)
+	}
+	enc.Reset()
+	if err := phpsrc.Inspect(path, func(f *phpsrc.File) { c.scan(f, enc) }); err != nil {
+		return fact[T]{err: errors.Join(stale, err)}
+	}
+	data := string(enc.Bytes())
+	facts, err := c.decode(data)
+	if err != nil {
+		return fact[T]{err: errors.Join(stale, fmt.Errorf(errFact, path, err))}
+	}
+	return fact[T]{data: data, facts: facts, err: stale, ok: true}
+}
+
+func (c factCodec[T]) decode(data string) (T, error) {
+	dec := cache.NewDecoder(data)
+	facts := c.read(dec)
+	return facts, dec.End()
 }
 
 type source struct {
@@ -102,11 +178,12 @@ func sources() []source {
 		one(Shells, func(_ *builder, in Inputs) []string { return completionShells(in.Packages) }),
 		one(DescriptorFormats, func(b *builder, in Inputs) []string { return b.descriptorFormats(in.Packages) }),
 		one(HTTPMethods, func(*builder, Inputs) []string { return httpMethods }),
+		described(TestOptions, func(b *builder, in Inputs) []complete.Candidate { return b.testOptions(in) }),
 	}
 }
 
-func Build(in Inputs) (*Catalog, error) {
-	b := &builder{}
+func Build(in Inputs, memo *cache.Memo) (*Catalog, error) {
+	b := &builder{memo: memo}
 	c := &Catalog{}
 	for _, src := range sources() {
 		for i, values := range src.build(b, in) {
@@ -126,7 +203,7 @@ func BuildSet(in Inputs, s Set) ([]complete.Candidate, error) {
 		bases, err := BuildSet(in, n.base.set)
 		return n.suggest(in.Project, bases), err
 	}
-	b := &builder{}
+	b := &builder{memo: &cache.Memo{}}
 	for _, src := range sources() {
 		if i := slices.Index(src.sets, s); i >= 0 {
 			return src.build(b, in)[i], errors.Join(b.errs...)

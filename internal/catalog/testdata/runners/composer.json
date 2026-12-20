@@ -1,0 +1,1 @@
+{"autoload": {"psr-4": {"PHPUnit\\TextUI\\CliArguments\\": "vendor/phpunit/phpunit/src/TextUI/Configuration/Cli/", "PHPUnit\\TextUI\\": "vendor/phpunit/phpunit/src/TextUI/", "Pest\\": "vendor/pestphp/pest/src/", "Pest\\Mutate\\": "vendor/pestphp/pest-plugin-mutate/src/"}}}

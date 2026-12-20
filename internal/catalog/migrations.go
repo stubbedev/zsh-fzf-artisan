@@ -1,12 +1,12 @@
 package catalog
 
 import (
-	"maps"
 	"os"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/token"
 
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
@@ -32,16 +32,20 @@ func migrationPaths(dir string) []string {
 }
 
 func (b *builder) tableNames(dir string) []string {
-	var paths []string
-	project.WalkPHP(dir, func(path string) { paths = append(paths, path) })
-	created := staticCallArgument(schemaClass, createMethod, tableParam)
-	sets, err := phpsrc.InspectAll(paths,
-		func() map[string]struct{} { return map[string]struct{}{} },
-		func(set map[string]struct{}, f *phpsrc.File) { callStrings(f, created, set) })
-	b.note(err)
 	set := map[string]struct{}{}
-	for _, s := range sets {
-		maps.Copy(set, s)
+	for _, file := range memoized(b, memoTables, phpsrc.WalkTree(dir).Files(), createdTables) {
+		for _, table := range file.facts {
+			set[table] = struct{}{}
+		}
 	}
 	return sorted(set)
+}
+
+var createdTables = factCodec[[]string]{
+	scan: func(f *phpsrc.File, enc *cache.Encoder) {
+		set := map[string]struct{}{}
+		callStrings(f, staticCallArgument(schemaClass, createMethod, tableParam), set)
+		enc.Strings(sorted(set))
+	},
+	read: (*cache.Decoder).Strings,
 }

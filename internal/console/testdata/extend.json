@@ -1,0 +1,21 @@
+{
+  "Own": [
+    {"Name": "help", "Shortcuts": ["h"]},
+    {"Name": "parallel", "Shortcuts": ["p"]},
+    {"Name": "env", "AcceptValue": true}
+  ],
+  "More": [
+    {"Name": "help", "Shortcuts": ["h"], "Description": "Prints this usage information"},
+    {"Name": "configuration", "Shortcuts": ["c"], "AcceptValue": true, "ValueRequired": true},
+    {"Name": "processes", "Shortcuts": ["p", "P"], "AcceptValue": true},
+    {"Name": "cover", "Shortcuts": ["c"]}
+  ],
+  "Want": [
+    {"Name": "help", "Shortcuts": ["h"]},
+    {"Name": "parallel", "Shortcuts": ["p"]},
+    {"Name": "env", "AcceptValue": true},
+    {"Name": "configuration", "Shortcuts": ["c"], "AcceptValue": true, "ValueRequired": true},
+    {"Name": "processes", "Shortcuts": ["P"], "AcceptValue": true},
+    {"Name": "cover", "Shortcuts": []}
+  ]
+}

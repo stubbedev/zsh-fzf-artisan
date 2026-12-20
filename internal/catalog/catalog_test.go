@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
@@ -51,7 +52,7 @@ func inputs(t *testing.T) catalog.Inputs {
 
 func build(t *testing.T) []byte {
 	t.Helper()
-	c, err := catalog.Build(inputs(t))
+	c, err := catalog.Build(inputs(t), &cache.Memo{})
 	if err != nil {
 		t.Fatal(err)
 	}

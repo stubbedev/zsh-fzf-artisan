@@ -1,6 +1,7 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 bin := "bin/artisan-comp"
+shim_fixture := justfile_directory() / "test" / "shims"
 dist := "dist"
 
 [doc("List all recipes")]
@@ -67,41 +68,11 @@ test-fish: build
         rm -rf $work
     end
 
-    set -l proj $work/proj
-    mkdir -p $proj/app/Console/Commands $proj/database/migrations $work/bin
-    touch $proj/artisan $proj/database/migrations/2024_01_01_000000_create_users_table.php
-    printf '%s\n' \
-        '<?php' \
-        'class SyncCommand extends Command' \
-        '{' \
-        '    protected $signature = \'app:sync {source} {--mode=} {--path=}\';' \
-        '' \
-        '    public function handle(): int' \
-        '    {' \
-        '        if (!in_array($this->argument(\'source\'), [\'github\', \'gitlab\'])) {' \
-        '            return 1;' \
-        '        }' \
-        '        if (!in_array($this->option(\'mode\'), [\'fast\', \'slow\'])) {' \
-        '            return 1;' \
-        '        }' \
-        '        return 0;' \
-        '    }' \
-        '}' >$proj/app/Console/Commands/SyncCommand.php
-    printf '%s\n' \
-        '{"commands":[' \
-        ' {"name":"app:sync","description":"Sync things","definition":{' \
-        '   "arguments":{"source":{"is_array":false,"description":"The source"}},' \
-        '   "options":{' \
-        '     "mode":{"name":"--mode","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"Sync mode"},' \
-        '     "path":{"name":"--path","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"A path"}' \
-        '   }}},' \
-        ' {"name":"migrate","description":"Run migrations","definition":{"arguments":{},"options":{}}}' \
-        ']}' >$work/list.json
-    printf '#!/bin/sh\ncat %s\n' (string escape -- $work/list.json) >$work/bin/php
-    chmod +x $work/bin/php
+    set -l proj {{quote(shim_fixture / "project")}}
+    set -l listing {{quote(shim_fixture / "list.json")}}
 
     set -gx ARTISAN_CACHE_DIR $work/cache
-    set -gx _ARTISAN_PHP_BIN $work/bin/php
+    set -gx _ARTISAN_PHP_BIN {{quote(shim_fixture / "bin" / "php")}}
     mkdir -p $ARTISAN_CACHE_DIR/bin
     ln -s $bin $ARTISAN_CACHE_DIR/bin/artisan-comp
     set -l binver ($bin version)
@@ -143,7 +114,9 @@ test-fish: build
     assert "option listed" contains -- --mode= (candidates 'artisan app:sync ')
     assert "inline option value" contains -- --mode=fast (candidates 'artisan app:sync --mode=')
     assert "files directive completes paths" contains -- --path=database/ (candidates 'artisan app:sync --path=d')
-    assert "artisan wrapper runs php on the project's artisan" test (artisan | string collect) = (cat $work/list.json | string collect)
+    assert "typed value keeps its match" contains -- --mode=fast (candidates 'artisan app:sync --mode=f')
+    assert "typed value matches regardless of case" contains -- --mode=fast (candidates 'artisan app:sync --mode=F')
+    assert "artisan wrapper runs php on the project's artisan" test (artisan | string collect) = (cat $listing | string collect)
 
     if test $fail -ne 0
         echo "fish shim tests FAILED" >&2
@@ -164,48 +137,10 @@ test-zsh: build
     WORK=$(mktemp -d)
     trap 'rm -rf "$WORK"' EXIT
 
-    PROJ=$WORK/proj
-    mkdir -p $PROJ/app/Console/Commands
-    touch $PROJ/artisan
-    cat >$PROJ/app/Console/Commands/SyncCommand.php <<'EOF'
-    <?php
-    class SyncCommand extends Command
-    {
-        protected $signature = 'app:sync {source} {--mode=} {--path=}';
-
-        public function handle(): int
-        {
-            if (!in_array($this->argument('source'), ['github', 'gitlab'])) {
-                return 1;
-            }
-            if (!in_array($this->option('mode'), ['fast', 'slow'])) {
-                return 1;
-            }
-            return 0;
-        }
-    }
-    EOF
-
-    mkdir -p $WORK/bin
-    cat >$WORK/list.json <<'EOF'
-    {"commands":[
-     {"name":"app:sync","description":"Sync things","definition":{
-       "arguments":{"source":{"is_array":false,"description":"The source"}},
-       "options":{
-         "mode":{"name":"--mode","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"Sync mode"},
-         "path":{"name":"--path","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"A path"}
-       }}},
-     {"name":"migrate","description":"Run migrations","definition":{"arguments":{},"options":{}}}
-    ]}
-    EOF
-    cat >$WORK/bin/php <<EOF
-    #!/bin/sh
-    cat "$WORK/list.json"
-    EOF
-    chmod +x $WORK/bin/php
+    PROJ={{quote(shim_fixture / "project")}}
 
     export ARTISAN_CACHE_DIR=$WORK/cache
-    export _ARTISAN_PHP_BIN=$WORK/bin/php
+    export _ARTISAN_PHP_BIN={{quote(shim_fixture / "bin" / "php")}}
     mkdir -p $ARTISAN_CACHE_DIR/bin
     ln -s $BIN $ARTISAN_CACHE_DIR/bin/artisan-comp
     BINVER=$($BIN version)
@@ -242,7 +177,7 @@ test-zsh: build
     compset()  { return 0 }
     compdef()  { return 0 }
     _prev_php() { PREV_PHP_CALLED=1 }
-    typeset -gA _comps
+    typeset -gA _comps compstate
     _comps[php]=_prev_php
 
     cd $WORK
@@ -266,6 +201,15 @@ test-zsh: build
         fail=1
       fi
     }
+    assert_lacks() {
+      local name=$1 needle=$2
+      if (( ${COMPADDED[(Ie)$needle]} )); then
+        print "FAIL - $name: unwanted '$needle' in: ${COMPADDED[*]}"
+        fail=1
+      else
+        print "ok - $name"
+      fi
+    }
     assert_flag() {
       local name=$1 actual=$2
       if [[ $actual == 1 ]]; then
@@ -277,7 +221,7 @@ test-zsh: build
     }
 
     typeset -ga words
-    typeset -g CURRENT service
+    typeset -g CURRENT service PREFIX="" _matcher=""
 
     reset_recording
     words=(artisan "") CURRENT=2
@@ -295,6 +239,18 @@ test-zsh: build
     words=(artisan app:sync --mode=) CURRENT=3
     _artisan || true
     assert_contains "inline option value" "--mode=fast"
+
+    reset_recording
+    words=(artisan app:sync --mode=f) CURRENT=3 PREFIX=--mode=f
+    _artisan || true
+    assert_contains "typed value keeps its prefix match" "--mode=fast"
+    assert_lacks "typed value drops what cannot match" "--mode=slow"
+
+    reset_recording
+    words=(artisan app:sync --mode=F) CURRENT=3 PREFIX=--mode=F _matcher='m:{a-z}={A-Z}'
+    _artisan || true
+    assert_contains "a matcher widens the filter" "--mode=fast"
+    PREFIX="" _matcher=""
 
     reset_recording
     words=(artisan app:sync --path=) CURRENT=3

@@ -64,6 +64,36 @@ func WithGlobals(options, globals []Option) []Option {
 	return out
 }
 
-func IsGlobal(name string) bool {
-	return slices.ContainsFunc(GlobalOptions, func(o Option) bool { return o.Name == name })
+func SharedOptions(commands []Command) []Option {
+	if len(commands) == 0 {
+		return nil
+	}
+	var out []Option
+	for _, o := range commands[0].Options {
+		if !slices.ContainsFunc(commands[1:], func(c Command) bool { _, ok := c.Option(o.Name); return !ok }) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func Extend(options, more []Option) []Option {
+	taken := make(map[string]bool, len(options)+len(more))
+	for i := range options {
+		for _, flag := range options[i].Flags() {
+			taken[flag] = true
+		}
+	}
+	out := slices.Clip(options)
+	for _, o := range more {
+		if taken[o.Flag()] {
+			continue
+		}
+		o.Shortcuts = slices.DeleteFunc(slices.Clone(o.Shortcuts), func(s string) bool { return taken[ShortcutPrefix+s] })
+		for _, flag := range o.Flags() {
+			taken[flag] = true
+		}
+		out = append(out, o)
+	}
+	return out
 }

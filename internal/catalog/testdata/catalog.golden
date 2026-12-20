@@ -114,6 +114,10 @@ httpmethod	HEAD
 shell	bash
 shell	fish
 shell	zsh
+testoption	filter=	Filter which tests to run (phpunit)
+testoption	group=	Only run tests from the specified group(s) (phpunit)
+testoption	exclude-group=	Exclude tests from the specified group(s) (phpunit)
+testoption	testsuite=	Only run tests from the specified test suite (phpunit)
 make:controller	CategoryController	for model Category
 make:controller	InvoiceController	for model Invoice
 make:controller	TeamPersonController	for model TeamPerson

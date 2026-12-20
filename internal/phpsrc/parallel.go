@@ -7,12 +7,12 @@ import (
 	"sync/atomic"
 )
 
-func workers(n int) int { return min(runtime.GOMAXPROCS(0), n) }
+func Workers(n int) int { return min(runtime.GOMAXPROCS(0), n) }
 
 func Each(n int, do func(worker, i int)) {
 	var next atomic.Int64
 	var wg sync.WaitGroup
-	for w := range workers(n) {
+	for w := range Workers(n) {
 		wg.Go(func() {
 			for {
 				i := int(next.Add(1)) - 1
@@ -27,7 +27,7 @@ func Each(n int, do func(worker, i int)) {
 }
 
 func InspectAll[T any](paths []string, fresh func() T, use func(T, *File)) ([]T, error) {
-	states := make([]T, workers(len(paths)))
+	states := make([]T, Workers(len(paths)))
 	for w := range states {
 		states[w] = fresh()
 	}

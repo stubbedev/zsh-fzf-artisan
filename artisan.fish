@@ -85,6 +85,8 @@ function __artisan_complete_candidates
     set -l cur (commandline -ct)
     # 1-based cursor word index, matching the zsh shim's $CURRENT.
     set -l current (math (count $pre) + 1)
+    set -lx _ARTISAN_COMP_MATCH subsequence
+    set -lx _ARTISAN_COMP_WORD (string unescape -- $cur)
     set -l out ($bin complete --cwd $PWD --current $current -- $pre $cur 2>/dev/null)
     test (count $out) -ge 2; or return
     # First line is the prompt title (fish shows no title; a MULTI prefix is

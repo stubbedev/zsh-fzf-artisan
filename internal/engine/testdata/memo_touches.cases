@@ -1,0 +1,3 @@
+# files touched so every part of the snapshot is rebuilt from its memo
+tests/Feature/ExampleTest.php
+app/Console/Commands/SyncCommand.php

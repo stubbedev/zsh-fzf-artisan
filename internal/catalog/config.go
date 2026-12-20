@@ -1,7 +1,6 @@
 package catalog
 
 import (
-	"maps"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -10,6 +9,7 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/token"
 
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
@@ -70,18 +70,25 @@ func configSource() source {
 	return source{sets, func(b *builder, in Inputs) [][]complete.Candidate { return b.config(in.Project) }}
 }
 
-type configScan struct {
-	keys     map[string]string
-	queues   map[string]struct{}
-	sections [][]complete.Candidate
+type sectionFacts struct {
+	index  int
+	values []complete.Candidate
 }
+
+type configFacts struct {
+	keys     []complete.Candidate
+	queues   []string
+	sections []sectionFacts
+}
+
+var configCodec = factCodec[configFacts]{scan: scanConfig, read: readConfig}
 
 func (b *builder) config(p project.Project) [][]complete.Candidate {
 	dir := p.Path(project.ConfigDir)
 	entries, err := os.ReadDir(dir)
 	b.note(err)
 	keys := map[string]string{}
-	var paths []string
+	var files []cache.Dep
 	for _, e := range entries {
 		name := e.Name()
 		if e.IsDir() || !strings.HasSuffix(name, phpsrc.Extension) {
@@ -89,42 +96,84 @@ func (b *builder) config(p project.Project) [][]complete.Candidate {
 		}
 		path := filepath.Join(dir, name)
 		keys[strings.TrimSuffix(name, phpsrc.Extension)] = relative(p.Dir, path)
-		paths = append(paths, path)
+		files = append(files, cache.Dep{Path: path, Stamp: cache.StampOf(path)})
 	}
-	scans, err := phpsrc.InspectAll(paths,
-		func() configScan {
-			return configScan{map[string]string{}, map[string]struct{}{}, make([][]complete.Candidate, len(configSections))}
-		},
-		scanConfig)
-	b.note(err)
 	queues := map[string]struct{}{}
 	out := make([][]complete.Candidate, sectionsAt+len(configSections))
-	for _, scan := range scans {
-		maps.Copy(keys, scan.keys)
-		maps.Copy(queues, scan.queues)
-		for i, section := range scan.sections {
-			out[sectionsAt+i] = append(out[sectionsAt+i], section...)
+	for _, file := range memoized(b, memoConfig, files, configCodec) {
+		for _, k := range file.facts.keys {
+			keys[k.Value] = k.Description
+		}
+		for _, q := range file.facts.queues {
+			queues[q] = struct{}{}
+		}
+		for _, s := range file.facts.sections {
+			out[sectionsAt+s.index] = append(out[sectionsAt+s.index], s.values...)
 		}
 	}
 	out[configKeysAt], out[queuesAt] = candidates(keys), complete.Plain(sorted(queues))
 	return out
 }
 
-func scanConfig(scan configScan, f *phpsrc.File) {
-	root, ok := f.Tree.ReturnedArray()
-	if !ok {
-		return
+func scanConfig(f *phpsrc.File, enc *cache.Encoder) {
+	var facts configFacts
+	if root, ok := f.Tree.ReturnedArray(); ok {
+		facts = configOf(f, root)
 	}
+	encodeCandidates(enc, facts.keys)
+	enc.Strings(facts.queues)
+	enc.Int(len(facts.sections))
+	for _, s := range facts.sections {
+		enc.Int(s.index)
+		encodeCandidates(enc, s.values)
+	}
+}
+
+func readConfig(dec *cache.Decoder) configFacts {
+	facts := configFacts{keys: decodeCandidates(dec), queues: dec.Strings()}
+	facts.sections = make([]sectionFacts, dec.Len())
+	for i := range facts.sections {
+		facts.sections[i] = sectionFacts{index: dec.Index(len(configSections)), values: decodeCandidates(dec)}
+	}
+	return facts
+}
+
+func configOf(f *phpsrc.File, root ast.Array) configFacts {
 	stem := strings.TrimSuffix(filepath.Base(f.Path), phpsrc.Extension)
-	dotted(f, root, stem, scan.keys)
+	keys := map[string]string{}
+	dotted(f, root, stem, keys)
+	facts := configFacts{keys: candidates(keys)}
 	for i, s := range configSections {
 		if s.file == stem {
-			scan.sections[i] = section(f, root, s)
+			facts.sections = append(facts.sections, sectionFacts{i, section(f, root, s)})
 		}
 	}
 	if stem == queueConfig {
-		queueNames(f, root, scan.queues)
+		queues := map[string]struct{}{}
+		queueNames(f, root, queues)
+		facts.queues = sorted(queues)
 	}
+	return facts
+}
+
+func encodeCandidates(enc *cache.Encoder, list []complete.Candidate) {
+	enc.Int(len(list))
+	for _, c := range list {
+		enc.String(c.Value)
+		enc.String(c.Description)
+	}
+}
+
+func decodeCandidates(dec *cache.Decoder) []complete.Candidate {
+	n := dec.Len()
+	if n == 0 {
+		return nil
+	}
+	out := make([]complete.Candidate, n)
+	for i := range out {
+		out[i] = complete.Candidate{Value: dec.String(), Description: dec.String()}
+	}
+	return out
 }
 
 func item(f *phpsrc.File, arr ast.Array, key string) (ast.Expr, bool) {

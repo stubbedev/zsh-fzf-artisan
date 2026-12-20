@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	envFile      = ".env"
+	EnvFile      = ".env"
 	envExport    = "export "
 	envAssign    = "="
 	envComment   = "#"
@@ -242,6 +242,6 @@ func (c *configuration) truth(v value) tristate {
 }
 
 func projectConfiguration(p project.Project, lib *phpsrc.Library) (*configuration, error) {
-	env, err := readEnv(p.Path(envFile))
+	env, err := readEnv(p.Path(EnvFile))
 	return &configuration{dir: p.Path(project.ConfigDir), env: env, merged: map[string][]value{}, lib: lib}, err
 }

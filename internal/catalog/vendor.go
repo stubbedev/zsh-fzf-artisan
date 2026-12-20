@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
@@ -65,8 +66,20 @@ func (b *builder) descriptorFormats(packages []autoload.Package) []string {
 		return nil
 	}
 	set := map[string]struct{}{}
-	b.parse(filepath.Join(packages[i].Dir, descriptorHelper), func(f *phpsrc.File) {
-		callStrings(f, methodCallArgument(registerMethod, formatParam), set)
-	})
+	path := filepath.Join(packages[i].Dir, descriptorHelper)
+	for _, file := range memoized(b, memoFormats, []cache.Dep{{Path: path, Stamp: cache.StampOf(path)}}, formatCodec) {
+		for _, format := range file.facts {
+			set[format] = struct{}{}
+		}
+	}
 	return sorted(set)
+}
+
+var formatCodec = factCodec[[]string]{
+	scan: func(f *phpsrc.File, enc *cache.Encoder) {
+		set := map[string]struct{}{}
+		callStrings(f, methodCallArgument(registerMethod, formatParam), set)
+		enc.Strings(sorted(set))
+	},
+	read: (*cache.Decoder).Strings,
 }

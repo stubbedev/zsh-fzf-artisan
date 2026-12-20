@@ -1,0 +1,14 @@
+{"commands":[
+ {"name":"app:sync","description":"Sync things","definition":{
+   "arguments":{"source":{"is_array":false,"description":"The source"}},
+   "options":{
+     "mode":{"name":"--mode","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"Sync mode"},
+     "path":{"name":"--path","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"A path"},
+     "verbose":{"name":"--verbose","shortcut":"-v|-vv|-vvv","accept_value":false,"is_value_required":false,"is_multiple":false,"description":"Increase the verbosity of messages"},
+     "env":{"name":"--env","shortcut":"","accept_value":true,"is_value_required":false,"is_multiple":false,"description":"The environment the command should run under"}
+   }}},
+ {"name":"migrate","description":"Run migrations","definition":{"arguments":{},"options":{
+     "verbose":{"name":"--verbose","shortcut":"-v|-vv|-vvv","accept_value":false,"is_value_required":false,"is_multiple":false,"description":"Increase the verbosity of messages"},
+     "env":{"name":"--env","shortcut":"","accept_value":true,"is_value_required":false,"is_multiple":false,"description":"The environment the command should run under"}
+   }}}
+]}

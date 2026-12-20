@@ -1,0 +1,16 @@
+[
+  {
+    "Name": "options every command has, in the first command's order",
+    "Commands": [
+      {"Name": "list", "Options": [{"Name": "raw"}, {"Name": "format", "AcceptValue": true}, {"Name": "help", "Shortcuts": ["h"]}, {"Name": "env", "AcceptValue": true}]},
+      {"Name": "help", "Options": [{"Name": "format", "AcceptValue": true}, {"Name": "raw"}, {"Name": "env", "AcceptValue": true}, {"Name": "help", "Shortcuts": ["h"]}]},
+      {"Name": "migrate", "Options": [{"Name": "force"}, {"Name": "help", "Shortcuts": ["h"]}, {"Name": "env", "AcceptValue": true}]}
+    ],
+    "Want": [{"Name": "help", "Shortcuts": ["h"]}, {"Name": "env", "AcceptValue": true}]
+  },
+  {
+    "Name": "no commands",
+    "Commands": [],
+    "Want": null
+  }
+]

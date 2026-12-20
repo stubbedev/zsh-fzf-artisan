@@ -39,6 +39,7 @@ const (
 	HTTPMethods
 	Shells
 	DescriptorFormats
+	TestOptions
 	firstSuggestion
 )
 
@@ -70,6 +71,7 @@ const (
 	tagHTTPMethods         = "httpmethod"
 	tagShells              = "shell"
 	tagDescriptorFormats   = "format"
+	tagTestOptions         = "testoption"
 )
 
 var tags = [firstSuggestion]string{
@@ -79,7 +81,7 @@ var tags = [firstSuggestion]string{
 	Tables: tagTables, Suites: tagSuites, Groups: tagGroups, RouteNames: tagRouteNames, Queues: tagQueues,
 	RouteURIs: tagRouteURIs, PublishTags: tagPublishTags, FrameworkConfigs: tagFrameworkConfigs,
 	PasswordBrokers: tagPasswordBrokers, HTTPMethods: tagHTTPMethods, Shells: tagShells,
-	DescriptorFormats: tagDescriptorFormats,
+	DescriptorFormats: tagDescriptorFormats, TestOptions: tagTestOptions,
 }
 
 func (s Set) tag() string {
@@ -153,6 +155,9 @@ const (
 	refQueues     = "queues"
 	refShell      = "shell"
 	refFormat     = "format"
+
+	refExcludeTestsuite = "exclude-testsuite"
+	refExcludeFilter    = "exclude-filter"
 )
 
 func For(command string, ref console.Ref) (Set, bool) {
@@ -200,7 +205,7 @@ func forName(command string, ref console.Ref) (Set, bool) {
 		return Guards, true
 	case refConfig:
 		return ConfigKeys, command == cmdConfigShow
-	case console.OptionFilter:
+	case console.OptionFilter, refExcludeFilter:
 		return Tests, command == console.TestCommand
 	case refPath, refExceptPath:
 		if command == cmdRouteList {
@@ -217,6 +222,8 @@ func forName(command string, ref console.Ref) (Set, bool) {
 		return Tables, true
 	case console.OptionTestsuite:
 		return Suites, true
+	case refExcludeTestsuite:
+		return Suites, command == console.TestCommand
 	case console.OptionGroup, console.OptionExcludeGroup:
 		return Groups, command == console.TestCommand
 	case refName:

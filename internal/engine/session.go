@@ -9,6 +9,7 @@ import (
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/discover"
@@ -146,7 +147,30 @@ func (s *session) setDefs(commands []console.Command, origin snapshot.Origin, at
 	s.snap.Origin = origin
 	s.snap.Defs = console.Encode(commands)
 	s.snap.Commands = complete.Commands(commands)
+	s.snap.Globals = console.EncodeOptions(console.SharedOptions(commands))
 	s.snap.DefsAt = at.UnixNano()
+}
+
+func (s *session) command(name string) (console.Command, bool) {
+	cmd, ok := console.Lookup(s.snap.Defs, name)
+	if ok && cmd.Name == console.TestCommand {
+		cmd.Options = console.Extend(cmd.Options, catalog.Options(s.catalogSet(catalog.TestOptions)))
+	}
+	return cmd, ok
+}
+
+func (s *session) catalogSet(set catalog.Set) []complete.Candidate {
+	if s.snap.HasCatalog() {
+		return catalog.Values(s.snap.Catalog, set)
+	}
+	ws, err := s.workspace()
+	if err != nil {
+		s.warn(err)
+		return nil
+	}
+	values, err := catalog.BuildSet(catalog.Inputs{Project: s.project, Packages: ws.packages, Locator: ws.autoload}, set)
+	s.warn(err)
+	return values
 }
 
 func (s *session) commandValues(command string) ([]byte, error) {

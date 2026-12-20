@@ -2,6 +2,7 @@ package complete
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/token"
@@ -26,7 +27,7 @@ const (
 	describeListJoin  = ", "
 )
 
-func Describe(cmd *console.Command) []byte {
+func Describe(cmd *console.Command, globals []console.Option) []byte {
 	var b bytes.Buffer
 	b.WriteString(cmd.Name)
 	if cmd.Description != token.TextNone {
@@ -44,7 +45,7 @@ func Describe(cmd *console.Command) []byte {
 	b.WriteByte(token.CharNewline)
 	b.WriteString(describeIndent)
 	b.WriteString(cmd.Name)
-	options := visibleOptions(cmd)
+	options := ownOptions(cmd.Options, globals)
 	if len(options) > 0 {
 		b.WriteString(optionsMarker)
 	}
@@ -106,10 +107,10 @@ func Describe(cmd *console.Command) []byte {
 	return b.Bytes()
 }
 
-func visibleOptions(cmd *console.Command) []console.Option {
+func ownOptions(options, globals []console.Option) []console.Option {
 	var out []console.Option
-	for _, o := range withPassthrough(cmd) {
-		if !console.IsGlobal(o.Name) {
+	for _, o := range options {
+		if !slices.ContainsFunc(globals, func(g console.Option) bool { return g.Name == o.Name }) {
 			out = append(out, o)
 		}
 	}

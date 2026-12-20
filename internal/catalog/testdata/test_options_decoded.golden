@@ -1,0 +1,14 @@
+{Name:bootstrap Shortcuts:[] Description:A PHP script that is included before the tests run Default: AcceptValue:true ValueRequired:true Multiple:false}
+{Name:colors Shortcuts:[] Description:Use colors in output ("never", "auto" or "always") Default: AcceptValue:true ValueRequired:false Multiple:false}
+{Name:columns Shortcuts:[] Description:Number of columns to use for progress output Default: AcceptValue:true ValueRequired:true Multiple:false}
+{Name:configuration Shortcuts:[c] Description:Read configuration from XML file Default: AcceptValue:true ValueRequired:true Multiple:false}
+{Name:filter Shortcuts:[] Description:Filter which tests to run Default: AcceptValue:true ValueRequired:true Multiple:false}
+{Name:help Shortcuts:[h] Description:Prints this usage information Default: AcceptValue:false ValueRequired:false Multiple:false}
+{Name:no-coverage Shortcuts:[] Description: Default: AcceptValue:false ValueRequired:false Multiple:false}
+{Name:stop-on-defect Shortcuts:[] Description: Default: AcceptValue:false ValueRequired:false Multiple:false}
+{Name:testsuite Shortcuts:[] Description:Only run tests from the specified test suite(s) Default: AcceptValue:true ValueRequired:true Multiple:false}
+{Name:bail Shortcuts:[] Description:Stop execution upon first not-passed test Default: AcceptValue:false ValueRequired:false Multiple:false}
+{Name:coverage Shortcuts:[] Description:Generate code coverage report and output to standard output Default: AcceptValue:false ValueRequired:false Multiple:false}
+{Name:exactly Shortcuts:[] Description:Set the exact required coverage percentage, and fail if not met Default: AcceptValue:true ValueRequired:true Multiple:false}
+{Name:mutate Shortcuts:[] Description:Runs mutation testing, to understand the quality of your tests Default: AcceptValue:false ValueRequired:false Multiple:false}
+{Name:class Shortcuts:[] Description:Generate mutations for the given class(es). E.g. --class=App\\Models Default: AcceptValue:true ValueRequired:true Multiple:false}

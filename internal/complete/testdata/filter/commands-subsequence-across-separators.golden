@@ -1,0 +1,2 @@
+Artisan Command
+migrate:fresh	Drop all tables and re-run all migrations

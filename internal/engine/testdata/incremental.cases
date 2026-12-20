@@ -1,0 +1,14 @@
+# operation  file in the project  replacement under incremental/edits, or the new path of a rename
+edit    tests/Feature/ExampleTest.php         ExampleTest.php
+add     tests/Unit/NewTest.php                NewTest.php
+delete  tests/Unit/OldTest.php
+rename  tests/Unit/NewTest.php                tests/Feature/MovedTest.php
+edit    app/Models/BaseModel.php              BaseModel.php
+edit    app/Console/Commands/BaseCommand.php  BaseCommand.php
+edit    app/Support/Modes.php                 Modes.php
+add     app/Console/Commands/NewCommand.php   NewCommand.php
+delete  app/Console/Commands/SyncCommand.php
+edit    config/queue.php                      queue.php
+add     database/migrations/2024_01_02_000000_create_parts_table.php  create_parts_table.php
+edit    routes/web.php                        web.php
+rename  app/Models/Thing.php                  app/Models/Widget.php

@@ -367,6 +367,15 @@ function _artisan_complete() {
   fi
 }
 
+function _artisan_filter() {
+  reply=()
+  _artisan_fzf_available && return 1
+  [[ -n ${compstate[pattern_match]:-} || -n ${_comp_correct:-} || -o glob_complete ]] && return 1
+  reply=(prefix "${(Q)${PREFIX:-}}")
+  [[ -n ${_matcher:-} ]] && reply[1]=subsequence
+  return 0
+}
+
 function _artisan() {
   # The binary may have finished downloading since plugin load — or still be
   # missing, in which case (re)trigger the background download and offer
@@ -381,6 +390,9 @@ function _artisan() {
     return 1
   fi
 
+  if _artisan_filter; then
+    local -x _ARTISAN_COMP_MATCH=$reply[1] _ARTISAN_COMP_WORD=$reply[2]
+  fi
   local out
   if ! out=$("$_ARTISAN_COMP_BIN" complete --cwd "$PWD" --current "$CURRENT" -- "${words[@]}" 2>/dev/null); then
     # Most common cause when the binary is present but fails: no php on PATH.

@@ -9,8 +9,6 @@ path-shaped-option-completes-files sync app:sync 3 artisan app:sync --file=
 inline-value-without-known-values sync app:sync 3 artisan app:sync --level=
 separate-value-without-known-values sync app:sync 4 artisan app:sync --level ""
 after-a-double-dash-only-positionals sync app:sync 4 artisan app:sync -- ""
-test-passthrough-values filter test 3 artisan test --filter=
-test-passthrough-listing filter test 4 artisan test --group=x ""
 described-positional-values described app:sync 3 artisan app:sync ""
 described-inline-option-values described app:sync 3 artisan app:sync --mode=
 described-separate-option-values described app:sync 4 artisan app:sync --mode ""

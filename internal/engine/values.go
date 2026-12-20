@@ -77,7 +77,7 @@ func merge(out, more []complete.Candidate) []complete.Candidate {
 }
 
 func (v *valueSource) catalogValues(set catalog.Set) []complete.Candidate {
-	values := v.catalogSet(set)
+	values := v.s.catalogSet(set)
 	if set == catalog.Migrations {
 		return withStatuses(values, php.MigrationStatuses(v.s.snap.Migrations))
 	}
@@ -101,20 +101,6 @@ func withStatuses(migrations []complete.Candidate, statuses map[string]string) [
 		out[i] = c
 	}
 	return out
-}
-
-func (v *valueSource) catalogSet(set catalog.Set) []complete.Candidate {
-	if v.s.snap.HasCatalog() {
-		return catalog.Values(v.s.snap.Catalog, set)
-	}
-	ws, err := v.s.workspace()
-	if err != nil {
-		v.s.warn(err)
-		return nil
-	}
-	values, err := catalog.BuildSet(catalog.Inputs{Project: v.s.project, Packages: ws.packages, Locator: ws.autoload}, set)
-	v.s.warn(err)
-	return values
 }
 
 func (v *valueSource) commandNames(ref console.Ref) ([]complete.Candidate, bool) {

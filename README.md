@@ -29,7 +29,7 @@ Without fzf the same candidates come through native zsh completion, filtered by 
 
 - Type `artisan` instead of `php artisan`, from any subdirectory of your project
 - Press `Tab` to complete commands, arguments, and options of every command: your app's, Laravel's own, and those of installed packages
-- Completes the options every command shares (`--help`/`-h`, `-q`, `-v`/`-vv`/`-vvv`, `--env`, `--ansi`/`--no-ansi`, `-n`, `--silent`, `-V`), also before the command name: `artisan --env=testing mi<Tab>` still completes `migrate`
+- Completes the options every command shares (`--help`/`-h`, `-q`, `-v`/`-vv`/`-vvv`, `--env`, `--ansi`/`--no-ansi`, `-n`, `--silent`, `-V`), as the installed Symfony and Laravel define them, also before the command name: `artisan --env=testing mi<Tab>` still completes `migrate`
 - Works without php on the host: command definitions are read from the PHP sources of the app, the framework and its packages; when php is there (on the host, or in a container through `ARTISAN_PHP_COMMAND` or Sail), `artisan list` refreshes them in the background
 - Completes **argument and option values** by parsing the PHP source of the command, its parent classes and the files they use. Candidates come from:
   - values the code compares an argument or option against: `===`, `==`, `!==`, `in_array`, `array_search`, `match`, `switch`, string and integer literals alike, also inside the methods the value is passed to: the command's own and inherited methods, and those of the services and actions it calls (`app(SyncAction::class)->handle($source)`, `(new Importer)->run($type)`, `$this->gateway->connect($driver)` on a typed property or promoted constructor parameter, a typed `handle(Mailer $mailer)` parameter, `Importer::format($type)`)
@@ -44,7 +44,7 @@ Without fzf the same candidates come through native zsh completion, filtered by 
   - model classes (`--model=`, `make:controller --parent=`), seeder classes (`db:seed --class=`, `--seeder=`), event classes (`make:listener --event=`, `event:list --event=`)
   - service providers of the app and of installed packages (`vendor:publish --provider=`) and publish tags (`vendor:publish --tag=`)
   - config keys, dotted (`config:show app.name`), framework config files (`config:publish`), and connection/store/disk/guard/password-broker names (`db` and `db:*` complete database connections, `queue:*` queue connections)
-  - test names for `test --filter=` (PHPUnit classes, `test*`/`#[Test]`/`@test` methods, and Pest `it`/`test`/`describe` descriptions), suites for `test --testsuite=` (phpunit.xml), groups for `test --group=` (`#[Group]`/`@group`)
+  - test names for `test --filter=` and `--exclude-filter=` (PHPUnit classes, `test*`/`#[Test]`/`@test` methods, and Pest `it`/`test`/`describe` descriptions), suites for `test --testsuite=` and `--exclude-testsuite=` (phpunit.xml), groups for `test --group=` (`#[Group]`/`@group`)
   - migration file paths (`migrate --path=`), described as `ran, batch N`, `pending` or `skipped` when php can reach the database; table names from `Schema::create()` (`db:table`, `make:migration --table=`)
   - route names (`route:list --name=`) and URIs (`route:list --path=`), queue names from config/queue.php (`--queue=`, `queue:monitor`)
   - HTTP methods (`route:list --method=`), environments (`--env=`)
@@ -53,7 +53,7 @@ Without fzf the same candidates come through native zsh completion, filtered by 
 - Repeatable options (`migrate --path=`) allow fzf multi-select — pick several with `Tab`, accept with `Enter`
 - Values that only exist once Laravel boots (`suggestedValues` closures, `complete()` overrides) are collected by the background refresh, with their descriptions, and served from the cache like the rest — see Runtime values below
 - With fzf: fuzzy picker with descriptions; commands preview their arguments, options and defaults
-- Without fzf: native zsh completion filtered by prefix
+- Without fzf: native zsh completion; the engine already drops the candidates that cannot match the typed word, so a large list (thousands of test names) stays fast
 - Also completes `php artisan ...`, `sail artisan ...`, and `herd php artisan ...` — non-artisan uses keep their original completions
 - Fish shim included (`artisan.fish`) — same engine, fish's own pager
 - Automatically opens files created by `artisan make:` in your editor (optional)
@@ -215,7 +215,7 @@ export ARTISAN_PHP_COMMAND="docker compose exec -T app php"
 export ARTISAN_PHP_COMMAND="./vendor/bin/sail php"
 ```
 
-The command is run as `<command> artisan list ...` from the project root, so `artisan` is relative to the working directory of the php it reaches. That is the project root on the host and in Sail's container. When a container's working directory is somewhere else, set `ARTISAN_PHP_PROJECT_DIR` to the project root as the container sees it; the command then runs `<command> /var/www/html/artisan ...`:
+The command is run as `<command> -d display_errors=stderr artisan list ...` from the project root; the `-d` keeps PHP notices and deprecations off standard output, where they would corrupt the JSON. `artisan` is relative to the working directory of the php it reaches. That is the project root on the host and in Sail's container. When a container's working directory is somewhere else, set `ARTISAN_PHP_PROJECT_DIR` to the project root as the container sees it; the command then runs `<command> -d display_errors=stderr /var/www/html/artisan ...`:
 
 ```sh
 export ARTISAN_PHP_COMMAND="docker exec -i my-app php"
@@ -252,9 +252,9 @@ The binary:
 - Finds `artisan` by walking up the directory tree — no need to be in the project root
 - Keeps one snapshot per project in `~/.cache/artisan`: the rendered command list, every command's definition, the values extracted from every command's sources, a project-wide catalog of well-known values (config keys, test names, migrations, models, providers, …), the runtime values Laravel's completion offered and the migration statuses. A tab press reads that one file and never parses, walks or boots anything; it takes about a millisecond
 - Builds the snapshot without php: it reads the command classes of the app (any `Console` directory under `app/` or another PSR-4 root of `composer.json`, such as `Modules/` or `src/`, plus classes registered in `bootstrap/app.php` or the console kernel), the closures of `routes/console.php`, Laravel's own commands and those of every package Laravel discovers (`vendor/composer/installed.json`) — signatures, `getArguments()`/`getOptions()`, Symfony's `configure()`, `#[AsCommand]` — with [php-parser-go](https://github.com/stubbedev/php-parser-go), resolving classes through Composer's autoloader. The first tab in a new project is served from that, even before php ran
-- Refreshes in the background, at most once every three seconds per project and never while another refresh runs: `artisan list --format=json` replaces the static definitions when php is available (tried again every five minutes when it fails), and each part is rebuilt only when its sources changed — command sources (Console dirs, `composer.lock`, `vendor/composer/installed.json`, `routes/console.php`, `bootstrap/`, `.git/HEAD`) for the definitions, the exact files each extraction read for the values, and `config/`, `tests/`, `database/`, `app/Models`, `app/Providers`, `app/Events`, `routes/`, `phpunit.xml`, `.env.*` for the catalog. Editing a test never triggers an artisan re-list
+- Refreshes in the background, at most once every three seconds per project and never while another refresh runs: `artisan list --format=json` replaces the static definitions when php is available (tried again every five minutes when it fails), and each part is rebuilt only when its sources changed — command sources (Console dirs, `composer.lock`, Composer's `installed.json` in its configured vendor directory, `routes/console.php`, `bootstrap/`, `config/`, `.env`, `.git/HEAD`) for the definitions, the exact files each extraction read for the values, and `config/`, `tests/`, `database/`, `app/Models`, `app/Providers`, `app/Events`, `routes/`, `phpunit.xml`, `.env.*` for the catalog. A rebuild re-parses only the files that changed since the last one; what it learned from the others is kept per file in the cache, with the files each result depended on. Editing a test never triggers an artisan re-list
 - Completes position-aware: already-supplied positional arguments and already-typed options drop out of the suggestions; hidden commands are not listed but still complete
-- Synthesizes `test`'s phpunit passthrough options (`--filter`, `--group`, `--exclude-group`, `--testsuite`) that Laravel forwards without declaring
+- Offers the options `artisan test` forwards to the test runner without declaring them: every option of the installed PHPUnit (`LONG_OPTIONS` of its argument parser, described from its help text) and Pest (its help text, value modes from its `InputOption`s), read from vendor sources at refresh; `artisan test`'s own options win on a name clash. Without either installed, it offers `--filter`, `--group`, `--exclude-group` and `--testsuite`
 - Offers zsh file completion for path-shaped options with no known values, and fzf multi-select for repeatable options
 - After a php listing, collects every command's runtime completion values and the migration statuses in one background php process (see Runtime values)
 - Optionally bridges to Laravel's `_complete` live when `ARTISAN_COMP_NATIVE=1`, consulted only when every cached source comes up empty (results cached for 60s)

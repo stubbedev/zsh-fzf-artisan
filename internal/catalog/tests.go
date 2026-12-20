@@ -13,6 +13,7 @@ import (
 	"github.com/stubbedev/php-parser-go/phpdoc"
 	"github.com/stubbedev/php-parser-go/token"
 
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
@@ -36,59 +37,84 @@ const (
 	nounFile         = "file"
 )
 
-type testEntry struct {
-	file  string
-	files int
+type declaredTest struct {
+	name string
+	file string
 }
 
-type testScan struct {
-	tests  map[string]testEntry
-	groups map[string]int
-	file   testFile
+func compareDeclared(a, b declaredTest) int {
+	if c := strings.Compare(a.name, b.name); c != 0 {
+		return c
+	}
+	return strings.Compare(a.file, b.file)
 }
 
-func newTestScan() *testScan {
-	groups := map[string]int{}
-	return &testScan{map[string]testEntry{}, groups, testFile{names: map[string]struct{}{}, groups: groups}}
+type groupCount struct {
+	group string
+	tests int
+}
+
+type testFacts struct {
+	names  []string
+	groups []groupCount
+}
+
+var testCodec = factCodec[testFacts]{scan: scanTests, read: readTests}
+
+func scanTests(f *phpsrc.File, enc *cache.Encoder) {
+	t := testFile{f: f, groups: map[string]int{}}
+	t.scan()
+	slices.Sort(t.names)
+	enc.Strings(slices.Compact(t.names))
+	groups := slices.Sorted(maps.Keys(t.groups))
+	enc.Int(len(groups))
+	for _, g := range groups {
+		enc.String(g)
+		enc.Int(t.groups[g])
+	}
+}
+
+func readTests(dec *cache.Decoder) testFacts {
+	facts := testFacts{names: dec.Strings()}
+	n := dec.Len()
+	facts.groups = make([]groupCount, n)
+	for i := range n {
+		facts.groups[i] = groupCount{dec.String(), dec.Int()}
+	}
+	return facts
 }
 
 func (b *builder) testNamesAndGroups(p project.Project) ([]complete.Candidate, []complete.Candidate) {
-	var paths []string
-	project.WalkPHP(p.Path(project.TestsDir), func(path string) { paths = append(paths, path) })
-	scans, err := phpsrc.InspectAll(paths,
-		newTestScan,
-		func(scan *testScan, f *phpsrc.File) {
-			clear(scan.file.names)
-			scan.file.f = f
-			scan.file.scan()
-			scan.add(relative(p.Dir, f.Path))
-		})
-	b.note(err)
-	if len(scans) == 0 {
-		return nil, nil
-	}
-	merged := scans[0]
-	for _, scan := range scans[1:] {
-		for name, e := range scan.tests {
-			merged.merge(name, e)
+	var declared []declaredTest
+	counts := map[string]int{}
+	for _, file := range memoized(b, memoTests, phpsrc.WalkTree(p.Path(project.TestsDir)).Files(), testCodec) {
+		rel := relative(p.Dir, file.path)
+		for _, name := range file.facts.names {
+			declared = append(declared, declaredTest{name, rel})
 		}
-		for group, n := range scan.groups {
-			merged.groups[group] += n
+		for _, g := range file.facts.groups {
+			counts[g.group] += g.tests
 		}
 	}
-	tests := make([]complete.Candidate, 0, len(merged.tests))
-	for _, name := range slices.Sorted(maps.Keys(merged.tests)) {
-		e := merged.tests[name]
-		description := e.file
-		if e.files > 1 {
-			description = counted(e.files, nounFile)
+	slices.SortFunc(declared, compareDeclared)
+	var tests []complete.Candidate
+	for len(declared) > 0 {
+		first := declared[0]
+		n := 1
+		for n < len(declared) && declared[n].name == first.name {
+			n++
 		}
-		tests = append(tests, complete.Candidate{Value: name, Description: description})
+		description := first.file
+		if n > 1 {
+			description = counted(n, nounFile)
+		}
+		tests = append(tests, complete.Candidate{Value: first.name, Description: description})
+		declared = declared[n:]
 	}
-	groups := make([]complete.Candidate, 0, len(merged.groups))
-	for _, group := range slices.Sorted(maps.Keys(merged.groups)) {
+	groups := make([]complete.Candidate, 0, len(counts))
+	for _, group := range slices.Sorted(maps.Keys(counts)) {
 		c := complete.Candidate{Value: group}
-		if n := merged.groups[group]; n > 0 {
+		if n := counts[group]; n > 0 {
 			c.Description = counted(n, nounTest)
 		}
 		groups = append(groups, c)
@@ -96,25 +122,10 @@ func (b *builder) testNamesAndGroups(p project.Project) ([]complete.Candidate, [
 	return tests, groups
 }
 
-func (s *testScan) add(file string) {
-	for name := range s.file.names {
-		s.merge(name, testEntry{file, 1})
-	}
-}
-
-func (s *testScan) merge(name string, e testEntry) {
-	known, ok := s.tests[name]
-	if ok && known.file < e.file {
-		e.file = known.file
-	}
-	e.files += known.files
-	s.tests[name] = e
-}
-
 type testFile struct {
 	f      *phpsrc.File
 	doc    phpdoc.Doc
-	names  map[string]struct{}
+	names  []string
 	groups map[string]int
 }
 
@@ -124,7 +135,7 @@ func (t *testFile) scan() {
 		case ast.KindClassDecl:
 			c := ast.Narrow[ast.ClassDecl](n)
 			if !c.Name().IsNil() {
-				t.names[t.f.Text(c.Name().Node())] = struct{}{}
+				t.names = append(t.names, t.f.Text(c.Name().Node()))
 			}
 			t.members(c.Members(), t.groupsOf(c.Attrs(), t.tags(c.Doc())))
 		case ast.KindTraitDecl:
@@ -135,7 +146,7 @@ func (t *testFile) scan() {
 			switch t.f.Function(call) {
 			case pestIt, pestTest, pestDescribe:
 				if desc, ok := t.f.String(t.f.Arg(call.Args(), 0, descriptionParam)); ok && desc != token.TextNone {
-					t.names[desc] = struct{}{}
+					t.names = append(t.names, desc)
 				}
 			}
 		}
@@ -155,7 +166,7 @@ func (t *testFile) members(members ast.Nodes[ast.Member], inherited []string) {
 		if !t.isTest(name, m.Attrs(), tags) {
 			continue
 		}
-		t.names[name] = struct{}{}
+		t.names = append(t.names, name)
 		for _, g := range inherited {
 			t.groups[g]++
 		}

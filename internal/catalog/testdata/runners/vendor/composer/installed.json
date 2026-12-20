@@ -1,0 +1,5 @@
+{"packages": [
+ {"name": "pestphp/pest", "install-path": "../pestphp/pest"},
+ {"name": "pestphp/pest-plugin-mutate", "install-path": "../pestphp/pest-plugin-mutate"},
+ {"name": "phpunit/phpunit", "install-path": "../phpunit/phpunit"}
+]}

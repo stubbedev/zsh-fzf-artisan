@@ -1,0 +1,6 @@
+# table  key                        data           dependency, relative to the project
+0        tests/Unit/AlphaTest.php   alpha-facts    tests/Unit/AlphaTest.php
+0        tests/Unit/BetaTest.php    beta-facts     tests/Unit/BetaTest.php
+1        app:sync                   sync-values    app/Console/Commands/SyncCommand.php
+1        app:sync                   sync-values    app/Support/Modes.php
+2        ""                         empty-key      app/Models/User.php

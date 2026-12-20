@@ -1,0 +1,4 @@
+# file rewritten in place keeping its size, inode and mtime  same-size replacement under incremental/edits  file touched so its part is rebuilt
+tests/Feature/ExampleTest.php         ExampleTest.same-size.php   tests/Feature/MovedTest.php
+app/Console/Commands/ChildCommand.php ChildCommand.same-size.php  app/Console/Commands/NewCommand.php
+app/Support/Modes.php                 Modes.same-size.php         app/Console/Commands/NewCommand.php

@@ -1,0 +1,10 @@
+# golden input matching typed
+commands-everything commands.txt "" mig
+commands-prefix commands.txt prefix mig
+commands-prefix-is-case-sensitive commands.txt prefix Mig
+commands-empty-word commands.txt prefix ""
+commands-subsequence-across-separators commands.txt subsequence mi:fr
+commands-subsequence-ignores-case commands.txt subsequence MAKE:MI
+values-prefix-after-the-option values.txt prefix "--filter=Tests\\Unit"
+values-subsequence-folds-hyphen-and-underscore values.txt subsequence "--filter=user-name"
+files-directive-survives files.txt prefix --path=x

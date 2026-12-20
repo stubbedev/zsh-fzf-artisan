@@ -28,11 +28,6 @@ const (
 	segmentDir       = "dir"
 	segmentDirectory = "directory"
 
-	descriptionFilter       = "Filter which tests to run (phpunit)"
-	descriptionGroup        = "Only run tests from the specified group(s) (phpunit)"
-	descriptionExcludeGroup = "Exclude tests from the specified group(s) (phpunit)"
-	descriptionTestsuite    = "Only run tests from the specified test suite (phpunit)"
-
 	hintOptional   = " [optional value]"
 	hintRepeatable = " [repeatable]"
 	hintDefault    = " (default: "
@@ -49,16 +44,10 @@ const (
 
 var pathSegments = []string{segmentPath, segmentPaths, segmentFile, segmentFiles, segmentDir, segmentDirectory}
 
-var testPassthrough = []console.Option{
-	{Name: console.OptionFilter, Description: descriptionFilter, AcceptValue: true, ValueRequired: true},
-	{Name: console.OptionGroup, Description: descriptionGroup, AcceptValue: true, ValueRequired: true},
-	{Name: console.OptionExcludeGroup, Description: descriptionExcludeGroup, AcceptValue: true, ValueRequired: true},
-	{Name: console.OptionTestsuite, Description: descriptionTestsuite, AcceptValue: true, ValueRequired: true},
-}
-
 type Request struct {
 	Words   []string
 	Current int
+	Filter  Filter
 }
 
 type Line struct {
@@ -68,12 +57,31 @@ type Line struct {
 	Current  string
 }
 
-var (
-	Application      = console.Command{Options: console.GlobalOptions}
-	applicationFlags = valueFlags(&Application)
-)
+type Application struct {
+	encoded []byte
+	loaded  bool
+	command console.Command
+	flags   flagOptions
+}
 
-func (r Request) Line() Line {
+func NewApplication(encodedOptions []byte) *Application {
+	return &Application{encoded: encodedOptions}
+}
+
+func (a *Application) load() *Application {
+	if !a.loaded {
+		a.command.Options = console.DecodeOptions(a.encoded)
+		a.flags = valueFlags(a.command.Options)
+		a.loaded = true
+	}
+	return a
+}
+
+func (a *Application) Command() *console.Command { return &a.load().command }
+
+func (a *Application) takesValue(flag string) bool { return a.load().flags.has(flag) }
+
+func (r Request) Line(app *Application) Line {
 	end := min(max(r.Current-1, 1), len(r.Words))
 	var l Line
 	if r.Current-1 < len(r.Words) && r.Current > 1 {
@@ -90,7 +98,7 @@ func (r Request) Line() Line {
 			}
 		case strings.HasPrefix(w, console.ShortcutPrefix):
 			l.Prior = append(l.Prior, w)
-			if applicationFlags.has(w) && i+1 < end && !strings.HasPrefix(r.Words[i+1], console.ShortcutPrefix) {
+			if app.takesValue(w) && i+1 < end && !strings.HasPrefix(r.Words[i+1], console.ShortcutPrefix) {
 				i++
 				l.Prior = append(l.Prior, r.Words[i])
 			}
@@ -114,8 +122,8 @@ func (r Request) Line() Line {
 	return l
 }
 
-func (l Line) AtCommand() bool {
-	return l.Command == token.TextNone && !strings.HasPrefix(l.Current, console.ShortcutPrefix) && !applicationFlags.has(l.Previous)
+func (l Line) AtCommand(app *Application) bool {
+	return l.Command == token.TextNone && !strings.HasPrefix(l.Current, console.ShortcutPrefix) && (l.Previous == token.TextNone || !app.takesValue(l.Previous))
 }
 
 type flagOptions map[string]*console.Option
@@ -125,8 +133,7 @@ func (f flagOptions) has(flag string) bool {
 	return ok
 }
 
-func valueFlags(cmd *console.Command) flagOptions {
-	options := withPassthrough(cmd)
+func valueFlags(options []console.Option) flagOptions {
 	out := flagOptions{}
 	for i := range options {
 		o := &options[i]
@@ -283,19 +290,6 @@ func OptionUsed(prior []string, flags []string) bool {
 	return false
 }
 
-func withPassthrough(cmd *console.Command) []console.Option {
-	if cmd.Name != console.TestCommand {
-		return cmd.Options
-	}
-	options := slices.Clip(cmd.Options)
-	for _, o := range testPassthrough {
-		if _, exists := cmd.Option(o.Name); !exists {
-			options = append(options, o)
-		}
-	}
-	return options
-}
-
 type line struct{ b bytes.Buffer }
 
 func (l *line) title(multi bool, title string) {
@@ -325,8 +319,8 @@ func (l *line) item(parts ...string) {
 }
 
 func Args(l Line, cmd *console.Command, values Values) []byte {
-	options := withPassthrough(cmd)
-	byFlag := valueFlags(cmd)
+	options := cmd.Options
+	byFlag := valueFlags(options)
 	filled, positionalOnly := ScanPriorWords(l.Prior, byFlag.has)
 	current := l.Current
 	optionish := strings.HasPrefix(current, console.ShortcutPrefix)

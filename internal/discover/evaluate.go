@@ -71,11 +71,8 @@ type traitHit struct {
 	ok bool
 }
 
-type traitCache map[string]traitHit
-
 type codebase struct {
 	lib       *phpsrc.Library
-	traits    traitCache
 	namespace field[string]
 }
 
@@ -204,24 +201,19 @@ func (e *evaluator) find(from int, name string) (int, *phpsrc.File, ast.Method, 
 }
 
 func (e *evaluator) traitMethod(trait, name string, depth int) traitHit {
-	key := strings.ToLower(trait) + keySeparator + strings.ToLower(name)
-	if hit, ok := e.code.traits[key]; ok {
-		return hit
+	f, c, ok := e.code.lib.Class(trait)
+	if !ok || depth >= maxLineage {
+		return traitHit{}
 	}
-	var hit traitHit
-	if f, c, ok := e.code.lib.Class(trait); ok && depth < maxLineage {
-		if m, ok := f.Method(c, name); ok {
-			hit = traitHit{f, m, true}
-		} else {
-			for _, t := range c.Traits {
-				if hit = e.traitMethod(t, name, depth+1); hit.ok {
-					break
-				}
-			}
+	if m, ok := f.Method(c, name); ok {
+		return traitHit{f, m, true}
+	}
+	for _, t := range c.Traits {
+		if hit := e.traitMethod(t, name, depth+1); hit.ok {
+			return hit
 		}
 	}
-	e.code.traits[key] = hit
-	return hit
+	return traitHit{}
 }
 
 func (e *evaluator) call(from int, name string, depth int) {

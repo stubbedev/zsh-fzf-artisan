@@ -30,6 +30,7 @@ const (
 
 	errFlagValue = "%w: %s needs a value"
 	errCurrent   = "%w: %s %q is not a number: %v"
+	errMatch     = "reading %s: %v\n"
 
 	nativeOne  = "1"
 	nativeTrue = token.TextTrue
@@ -122,7 +123,7 @@ func run(args []string) int {
 		Warn:      func(err error) { fmt.Fprintln(os.Stderr, err) },
 		LookupEnv: os.LookupEnv,
 	})
-	req := complete.Request{Words: inv.words, Current: inv.current}
+	req := complete.Request{Words: inv.words, Current: inv.current, Filter: filter()}
 	switch inv.command {
 	case engine.CommandComplete:
 		return report(e.Complete(inv.cwd, req, os.Stdout))
@@ -140,6 +141,16 @@ func run(args []string) int {
 		return exitUsage
 	}
 	return 0
+}
+
+func filter() complete.Filter {
+	name, _ := os.LookupEnv(engine.EnvMatch)
+	matching, err := complete.ParseMatching(name)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, errMatch, engine.EnvMatch, err)
+	}
+	word, _ := os.LookupEnv(engine.EnvWord)
+	return complete.Filter{Matching: matching, Typed: word}
 }
 
 func report(err error) int {

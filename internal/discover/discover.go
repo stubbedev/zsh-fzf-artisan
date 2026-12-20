@@ -14,6 +14,7 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/closures"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
@@ -49,17 +50,26 @@ type Inputs struct {
 	Project  project.Project
 	Packages []autoload.Package
 	Library  *phpsrc.Library
+	Memo     *cache.Memo
 }
 
 type discoverer struct {
 	in     Inputs
+	memo   *cache.Memo
+	stamps cache.Stamps
 	seen   map[string]bool
 	code   codebase
 	result Result
 }
 
 func Discover(in Inputs) (Result, error) {
-	d := &discoverer{in: in, seen: map[string]bool{}, code: codebase{lib: in.Library, traits: traitCache{}}, result: Result{Sources: map[string][]extract.Source{}}}
+	d := &discoverer{
+		in: in, memo: in.Memo, stamps: cache.Stamps{}, seen: map[string]bool{},
+		code: codebase{lib: in.Library}, result: Result{Sources: map[string][]extract.Source{}},
+	}
+	if d.memo == nil {
+		d.memo = &cache.Memo{}
+	}
 	namespace, hasNamespace, namespaceErr := in.Project.Namespace()
 	d.code.namespace.offer(namespace, hasNamespace)
 	globals, globalsErr := d.globals()
@@ -75,18 +85,19 @@ func Discover(in Inputs) (Result, error) {
 	paths = append(paths, registered...)
 	slices.Sort(paths[len(app):])
 	paths = append(paths[:len(app)], slices.DeleteFunc(slices.Compact(paths[len(app):]), func(p string) bool { return gated[p] })...)
-	files, err := parseCandidates(paths)
+	found, err := d.candidates(paths)
 	err = errors.Join(namespaceErr, globalsErr, rootsErr, configErr, err)
-	for i, f := range files {
+	for i, commands := range found {
 		if i == len(app) {
 			d.closures()
 		}
-		if f != nil {
-			in.Library.Add(f)
-			d.classes(f)
+		for _, c := range commands {
+			if !d.seen[c.cmd.Name] {
+				d.add(c.cmd, c.sources)
+			}
 		}
 	}
-	if len(files) == len(app) {
+	if len(found) == len(app) {
 		d.closures()
 	}
 	slices.SortStableFunc(d.result.Commands, func(a, b console.Command) int {
@@ -294,17 +305,17 @@ func walkCommandFiles(dir string, in scope, visit func(string)) {
 	}
 }
 
-func (d *discoverer) classes(f *phpsrc.File) {
+func (d *discoverer) classes(f *phpsrc.File) []found {
+	var out []found
 	for _, c := range f.ClassLikes() {
 		if c.Abstract || c.Enum {
 			continue
 		}
-		cmd, sources, ok := d.classCommand(f, c)
-		if !ok || d.seen[cmd.Name] {
-			continue
+		if cmd, sources, ok := d.classCommand(f, c); ok {
+			out = append(out, found{cmd, sources})
 		}
-		d.add(cmd, sources)
 	}
+	return out
 }
 
 func (d *discoverer) add(cmd console.Command, sources []extract.Source) {

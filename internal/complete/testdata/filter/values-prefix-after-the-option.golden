@@ -1,0 +1,3 @@
+Artisan --filter
+--filter=Tests\Unit\user_name_test	class
+--filter=Tests\Unit\MathTest	class

@@ -1,0 +1,5 @@
+# file discovery evaluates package registration conditions against, relative to the project
+.env
+config/app.php
+config/services.php
+config/nested/feature.php

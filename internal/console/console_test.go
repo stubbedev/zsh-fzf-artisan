@@ -18,6 +18,8 @@ const (
 	lookupMissing     = "lookup_missing.cases"
 	signatureCases    = "signatures.json"
 	ownOptionsFixture = "own_options.json"
+	sharedCases       = "shared_options.json"
+	extendFixture     = "extend.json"
 
 	errDecodeList    = "DecodeList:\n%+v\nwant:\n%+v"
 	errRoundTrip     = "Decode(Encode):\n%+v\nwant:\n%+v"
@@ -28,7 +30,23 @@ const (
 	errGlobalInPlace = "a command's own --env = %+v, want the application's %+v in place"
 	errGlobalsOrder  = "order = %v, want own options first, then the remaining globals"
 	errGlobalsMutate = "WithGlobals modified its argument: %+v, want %+v"
+	errShared        = "%s: SharedOptions = %+v, want %+v"
+	errExtend        = "Extend = %+v, want %+v"
+	errExtendMutate  = "Extend modified its arguments: %+v, %+v"
+	errOptionsCodec  = "DecodeOptions(EncodeOptions) = %+v, want %+v"
 )
+
+type sharedCase struct {
+	Name     string
+	Commands []console.Command
+	Want     []console.Option
+}
+
+type extendCase struct {
+	Own  []console.Option
+	More []console.Option
+	Want []console.Option
+}
 
 type signatureCase struct {
 	Name      string
@@ -112,5 +130,37 @@ func TestWithGlobals(t *testing.T) {
 	}
 	if !reflect.DeepEqual(own, pristine) {
 		t.Errorf(errGlobalsMutate, own, pristine)
+	}
+}
+
+func TestSharedOptions(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range casefile.JSON[[]sharedCase](t, sharedCases) {
+		if got := console.SharedOptions(c.Commands); !reflect.DeepEqual(got, c.Want) {
+			t.Errorf(errShared, c.Name, got, c.Want)
+		}
+	}
+}
+
+func TestExtendKeepsOwnOptionsAndFlags(t *testing.T) {
+	t.Parallel()
+
+	c := casefile.JSON[extendCase](t, extendFixture)
+	pristine := casefile.JSON[extendCase](t, extendFixture)
+	if got := console.Extend(c.Own, c.More); !reflect.DeepEqual(got, c.Want) {
+		t.Errorf(errExtend, got, c.Want)
+	}
+	if !reflect.DeepEqual(c.Own, pristine.Own) || !reflect.DeepEqual(c.More, pristine.More) {
+		t.Errorf(errExtendMutate, c.Own, c.More)
+	}
+}
+
+func TestOptionsCodecRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	want := casefile.JSON[extendCase](t, extendFixture).More
+	if got := console.DecodeOptions(console.EncodeOptions(want)); !reflect.DeepEqual(got, want) {
+		t.Errorf(errOptionsCodec, got, want)
 	}
 }

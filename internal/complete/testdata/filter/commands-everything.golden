@@ -1,0 +1,5 @@
+Artisan Command
+make:model	Create a new Eloquent model class
+make:migration	Create a new migration file
+migrate	Run the database migrations
+migrate:fresh	Drop all tables and re-run all migrations

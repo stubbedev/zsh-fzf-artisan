@@ -24,6 +24,10 @@ const (
 
 	ClassInputArgument = "InputArgument"
 	ClassInputOption   = "InputOption"
+	InputValueRequired = "VALUE_REQUIRED"
+	InputValueOptional = "VALUE_OPTIONAL"
+	ParamName          = "name"
+	ParamMode          = "mode"
 	AttrArgument       = `Symfony\Component\Console\Attribute\Argument`
 	AttrOption         = `Symfony\Component\Console\Attribute\Option`
 	MethodAddArgument  = "addargument"

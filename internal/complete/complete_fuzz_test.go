@@ -38,8 +38,9 @@ func FuzzLine(f *testing.F) {
 	addLineSeeds(f)
 	f.Fuzz(func(t *testing.T, words string, current int) {
 		r := fuzzRequest(words, current)
-		l := r.Line()
-		l.AtCommand()
+		app := application()
+		l := r.Line(app)
+		l.AtCommand(app)
 		want := token.TextNone
 		if current > 1 && current <= len(r.Words) {
 			want = r.Words[current-1]
@@ -61,12 +62,12 @@ func FuzzArgs(f *testing.F) {
 	addLineSeeds(f)
 	commands := readCommands(f, commandsFile)
 	values := readValues(f, casefile.Read(f, argsCases)[0][1])
-	targets := []*console.Command{&complete.Application}
+	targets := []*console.Command{application().Command()}
 	for i := range commands {
 		targets = append(targets, &commands[i])
 	}
 	f.Fuzz(func(t *testing.T, words string, current int) {
-		line := fuzzRequest(words, current).Line()
+		line := fuzzRequest(words, current).Line(application())
 		for _, cmd := range targets {
 			out := string(complete.Args(line, cmd, values))
 			if !strings.HasSuffix(out, token.TextNewline) {
