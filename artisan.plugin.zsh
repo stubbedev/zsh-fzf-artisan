@@ -249,7 +249,7 @@ function _artisan_prewarm() {
   local root="${REPLY:h}"
   [[ -n "${_ARTISAN_WARMED[$root]:-}" ]] && return
   _ARTISAN_WARMED[$root]=1
-  "$_ARTISAN_COMP_BIN" refresh --cwd "$root" --current 2 -- artisan "" &>/dev/null &!
+  "$_ARTISAN_COMP_BIN" refresh --cwd "$root" &>/dev/null &!
 }
 
 autoload -Uz add-zsh-hook 2>/dev/null && add-zsh-hook chpwd _artisan_prewarm

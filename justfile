@@ -231,7 +231,7 @@ test-zsh: build
 
     "$BIN" complete --cwd $PROJ --current 2 -- artisan "" | grep -q '^app:sync' ||
       { print -u2 "cold tab lacks the source-defined command"; exit 1 }
-    "$BIN" refresh --cwd $PROJ --current 2 -- artisan ""
+    "$BIN" refresh --cwd $PROJ
 
     typeset -g fail=0
     reset_recording() { COMPADDED=(); MESSAGES=(); FILES_CALLED=0; DEFAULT_CALLED=0; PREV_PHP_CALLED=0 }
@@ -455,7 +455,7 @@ smoke app: build
     }
     echo "cold, from sources"
     check
-    "$bin" refresh --cwd "$app" --current 2 -- artisan ""
+    "$bin" refresh --cwd "$app"
     report=$("$bin" doctor --cwd "$app")
     echo "$report"
     has "php refresh" "from php" "$report"

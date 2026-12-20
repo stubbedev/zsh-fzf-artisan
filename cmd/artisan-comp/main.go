@@ -27,19 +27,42 @@ import (
 )
 
 const (
-	usage = "usage: artisan-comp complete|describe|doctor|invocation|version --cwd DIR [--current N] [-- WORDS...]"
+	usage = "usage: artisan-comp complete|refresh-if-idle --cwd DIR --current N -- WORDS... | describe|invocation --cwd DIR -- WORDS... | refresh|doctor --cwd DIR | version"
 
 	commandInvocation = "invocation"
 	wordTerminator    = byte(0)
 
 	exitUsage = 2
 
+	errCommand    = "%w: unknown command %q"
+	errArgument   = "%w: %s does not take %q"
 	errFlagValue  = "%w: %s needs a value"
 	errCurrent    = "%w: %s %q is not a number: %v"
 	errMatch      = "reading %s: %v\n"
 	errInvocation = "writing the artisan command line of %s: %w"
 
 	wordSeparator = string(rune(token.CharSpace))
+)
+
+type flags uint8
+
+const (
+	takesCwd flags = 1 << iota
+	takesCurrent
+	takesWords
+)
+
+var (
+	flagOf = map[string]flags{engine.FlagCwd: takesCwd, engine.FlagCurrent: takesCurrent, engine.FlagWords: takesWords}
+	takes  = map[string]flags{
+		engine.CommandComplete:      takesCwd | takesCurrent | takesWords,
+		engine.CommandRefreshIfIdle: takesCwd | takesCurrent | takesWords,
+		engine.CommandDescribe:      takesCwd | takesWords,
+		commandInvocation:           takesCwd | takesWords,
+		engine.CommandRefresh:       takesCwd,
+		engine.CommandDoctor:        takesCwd,
+		engine.CommandVersion:       0,
+	}
 )
 
 type invocation struct {
@@ -56,14 +79,18 @@ func parse(args []string) (invocation, error) {
 		return invocation{}, errUsage
 	}
 	inv := invocation{command: args[0]}
+	accepted, known := takes[inv.command]
+	if !known {
+		return invocation{}, fmt.Errorf(errCommand, errUsage, inv.command)
+	}
 	for i := 1; i < len(args); i++ {
 		flag := args[i]
+		if accepted&flagOf[flag] == 0 {
+			return invocation{}, fmt.Errorf(errArgument, errUsage, inv.command, flag)
+		}
 		if flag == engine.FlagWords {
 			inv.words = args[i+1:]
 			return inv, nil
-		}
-		if flag != engine.FlagCwd && flag != engine.FlagCurrent {
-			continue
 		}
 		if i+1 == len(args) {
 			return invocation{}, fmt.Errorf(errFlagValue, errUsage, flag)
