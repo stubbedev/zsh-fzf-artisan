@@ -155,7 +155,7 @@ func (s *session) defsStale(now time.Time) bool {
 	switch {
 	case !s.snap.HasDefs(), s.snap.Origin == snapshot.OriginProvisional:
 		return true
-	case s.snap.Origin == snapshot.OriginStatic && now.Sub(time.Unix(0, s.snap.DefsAt)) > StaticRetry:
+	case s.snap.Origin == snapshot.OriginStatic && now.Sub(time.Unix(0, s.snap.DefsAt)) > staticRetry:
 		return true
 	}
 	newest, err := freshness.CommandSources(s.project)
@@ -169,7 +169,7 @@ func (s *session) depsChanged() bool {
 }
 
 func (s *session) fullDefs(now time.Time) error {
-	ctx, cancel := context.WithTimeout(context.Background(), ListTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
 	defer cancel()
 	listed := make(chan built, 1)
 	runner, p := s.e.cfg.PHP, s.project

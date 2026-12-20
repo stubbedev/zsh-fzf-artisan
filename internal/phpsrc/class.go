@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -75,7 +76,7 @@ func (f *File) traits(members ast.Nodes[ast.Member]) []string {
 }
 
 func (f *File) Find(fqn string) (ClassLike, bool) {
-	fqn = strings.TrimPrefix(fqn, namespaceSeparator)
+	fqn = lexer.TrimLeadingSeparator(fqn)
 	for _, c := range f.ClassLikes() {
 		if strings.EqualFold(c.Name, fqn) {
 			return c, true

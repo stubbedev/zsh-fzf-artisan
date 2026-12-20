@@ -24,11 +24,6 @@ import (
 )
 
 const (
-	commandComplete = "complete"
-	commandVersion  = "version"
-	commandDoctor   = "doctor"
-	commandDescribe = "describe"
-
 	usage = "usage: artisan-comp complete|describe|doctor|version --cwd DIR [--current N] [-- WORDS...]"
 
 	exitUsage = 2
@@ -86,7 +81,7 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return exitUsage
 	}
-	if inv.command == commandVersion {
+	if inv.command == engine.CommandVersion {
 		fmt.Println(artisan.Version())
 		return 0
 	}
@@ -122,15 +117,15 @@ func run(args []string) int {
 	})
 	req := complete.Request{Words: inv.words, Current: inv.current}
 	switch inv.command {
-	case commandComplete:
+	case engine.CommandComplete:
 		return report(e.Complete(inv.cwd, req, os.Stdout))
 	case engine.CommandRefresh:
 		return report(e.Refresh(inv.cwd))
 	case engine.CommandRefreshIfIdle:
 		return report(e.RefreshIfIdle(inv.cwd))
-	case commandDescribe:
+	case engine.CommandDescribe:
 		return report(e.Describe(inv.cwd, strings.Join(inv.words, wordSeparator), os.Stdout))
-	case commandDoctor:
+	case engine.CommandDoctor:
 		e.Doctor(inv.cwd, engine.DoctorInfo{PHP: phpBinary, PHPOK: phpResolves(phpBinary), Native: native}, os.Stdout)
 	default:
 		fmt.Fprintln(os.Stderr, usage)

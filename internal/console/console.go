@@ -22,13 +22,13 @@ const (
 	OptionExcludeGroup = "exclude-group"
 	OptionTestsuite    = "testsuite"
 
-	InputArgumentClass = "InputArgument"
-	InputOptionClass   = "InputOption"
-	ArgumentAttribute  = `Symfony\Component\Console\Attribute\Argument`
-	OptionAttribute    = `Symfony\Component\Console\Attribute\Option`
-	AddArgumentCall    = "addargument"
-	AddOptionCall      = "addoption"
-	GetOptionCall      = "getoption"
+	ClassInputArgument = "InputArgument"
+	ClassInputOption   = "InputOption"
+	AttrArgument       = `Symfony\Component\Console\Attribute\Argument`
+	AttrOption         = `Symfony\Component\Console\Attribute\Option`
+	MethodAddArgument  = "addargument"
+	MethodAddOption    = "addoption"
+	MethodGetOption    = "getoption"
 
 	kindArgumentName = "argument"
 	kindOptionName   = "option"

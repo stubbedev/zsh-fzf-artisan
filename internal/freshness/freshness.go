@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,7 +32,7 @@ var (
 	catalogDirs = []string{
 		project.ConfigDir, project.TestsDir, project.MigrationsDir, project.SeedersDir, project.ModelsDir, project.ProvidersDir, project.EventsDir, project.RoutesDir,
 	}
-	catalogFiles = []string{project.PhpunitXML, project.PhpunitXMLDist, project.PhpunitDistXML, autoload.Installed}
+	catalogFiles = append(slices.Clone(project.PhpunitConfigs), autoload.Installed)
 )
 
 type newest struct{ t time.Time }

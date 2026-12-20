@@ -22,8 +22,6 @@ const (
 
 var update = flag.Bool(updateFlag, false, updateUsage)
 
-func Updating() bool { return *update }
-
 func Check(tb testing.TB, path, got string) {
 	tb.Helper()
 	if *update {
@@ -37,11 +35,11 @@ func Check(tb testing.TB, path, got string) {
 		tb.Fatal(err)
 	}
 	if got != string(want) {
-		tb.Errorf(errMismatch, path, Diff(got, string(want)))
+		tb.Errorf(errMismatch, path, diff(got, string(want)))
 	}
 }
 
-func Diff(got, want string) string {
+func diff(got, want string) string {
 	g, w := strings.Split(got, token.TextNewline), strings.Split(want, token.TextNewline)
 	var b strings.Builder
 	for i := range min(len(g), len(w)) {

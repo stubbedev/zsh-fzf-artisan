@@ -18,7 +18,7 @@ const (
 	ClassKeyword   = token.TextClass
 	Constructor    = token.TextConstructor
 	VariablePrefix = token.TextVariablePrefix
-	This           = VariablePrefix + token.TextThis
+	thisVariable   = VariablePrefix + token.TextThis
 	Self           = token.TextSelf
 	Static         = token.TextStatic
 	Parent         = token.TextParent
@@ -35,8 +35,6 @@ const (
 	ParamHaystack = "haystack"
 	ParamNeedle   = "needle"
 	ParamString   = "string"
-
-	namespaceSeparator = token.TextNamespaceSeparator
 
 	errRead  = "reading %s: %w"
 	errParse = "parsing %s: %w"
@@ -57,7 +55,7 @@ func (f *File) Lookup(n ast.Node) (names.Resolved, bool) {
 	return f.names.Lookup(n.ID())
 }
 
-func Open(path string) (*File, error) {
+func openFile(path string) (*File, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf(errRead, path, err)
@@ -125,14 +123,14 @@ func (f *File) Variable(e ast.Expr) string {
 	return f.Text(v.Node())
 }
 
-func (f *File) IsThis(e ast.Expr) bool { return f.Variable(e) == This }
+func (f *File) IsThis(e ast.Expr) bool { return f.Variable(e) == thisVariable }
 
 func (f *File) Function(call ast.Call) string {
 	fetch, ok := ast.As[ast.ConstFetch](call.Callee())
 	if !ok {
 		return token.TextNone
 	}
-	return strings.ToLower(lastSegment(f.Text(fetch.Name().Node())))
+	return strings.ToLower(lexer.LastSegment(f.Text(fetch.Name().Node())))
 }
 
 func (f *File) Class(e ast.Expr) string {
@@ -162,15 +160,6 @@ func (f *File) Resolved(n ast.Name) string {
 		return r.Name
 	}
 	return lexer.TrimLeadingSeparator(f.Text(n.Node()))
-}
-
-func ShortName(fqn string) string { return lastSegment(fqn) }
-
-func lastSegment(name string) string {
-	if _, last, ok := strings.CutLast(name, namespaceSeparator); ok {
-		return last
-	}
-	return name
 }
 
 func IsRelativeClass(name string) bool {

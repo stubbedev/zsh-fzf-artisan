@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"iter"
 	"strconv"
 
 	"github.com/stubbedev/php-parser-go/token"
@@ -131,4 +132,16 @@ func Decode(data []byte) (Snapshot, error) {
 		Origin: origin, DefsAt: nums[1], ValuesAt: nums[2], CatalogAt: nums[3],
 		Commands: parts[0], Defs: parts[1], Values: parts[2], Catalog: parts[3],
 	}, nil
+}
+
+func Records(data []byte) iter.Seq[[]byte] {
+	return func(yield func([]byte) bool) {
+		for len(data) > 0 {
+			record, rest, _ := bytes.Cut(data, []byte{RecordSeparator})
+			data = rest
+			if len(record) > 0 && !yield(record) {
+				return
+			}
+		}
+	}
 }

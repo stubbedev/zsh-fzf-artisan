@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	EnvDir     = "ARTISAN_CACHE_DIR"
+	envDir     = "ARTISAN_CACHE_DIR"
 	envXDG     = "XDG_CACHE_HOME"
 	envHome    = "HOME"
 	appDir     = "artisan"
@@ -23,7 +23,7 @@ const (
 	SuffixSnapshot = ".snapshot"
 	SuffixSources  = ".sources"
 	SuffixDeps     = ".deps"
-	SuffixNative   = ".native"
+	suffixNative   = ".native"
 	SuffixRefresh  = ".refresh"
 	SuffixLock     = ".lock"
 
@@ -36,7 +36,7 @@ const (
 	dirMode         = 0o700
 	fileMode        = 0o600
 
-	MaxAge = 30 * 24 * time.Hour
+	maxAge = 30 * 24 * time.Hour
 
 	errNoHome = "cannot place the cache: none of %s, %s or %s is set"
 	errWrite  = "writing %s: %w"
@@ -47,7 +47,7 @@ const (
 type Dir string
 
 func Resolve(lookup func(string) (string, bool)) (Dir, error) {
-	if v, ok := lookup(EnvDir); ok && v != token.TextNone {
+	if v, ok := lookup(envDir); ok && v != token.TextNone {
 		return Dir(v), nil
 	}
 	if v, ok := lookup(envXDG); ok && v != token.TextNone {
@@ -56,7 +56,7 @@ func Resolve(lookup func(string) (string, bool)) (Dir, error) {
 	if v, ok := lookup(envHome); ok && v != token.TextNone {
 		return Dir(filepath.Join(v, homeSubdir, appDir)), nil
 	}
-	return token.TextNone, fmt.Errorf(errNoHome, EnvDir, envXDG, envHome)
+	return token.TextNone, fmt.Errorf(errNoHome, envDir, envXDG, envHome)
 }
 
 func (d Dir) Ensure() error {
@@ -72,7 +72,7 @@ type Project struct {
 }
 
 func (d Dir) Project(projectDir, version string) Project {
-	return Project{dir: d, Key: Hash(projectDir + keySeparator + version)}
+	return Project{dir: d, Key: hash(projectDir + keySeparator + version)}
 }
 
 func (p Project) Dir() Dir { return p.dir }
@@ -82,10 +82,10 @@ func (p Project) Path(suffix string) string {
 }
 
 func (p Project) NativePath(command, key string) string {
-	return filepath.Join(string(p.dir), p.Key+nativeSeparator+Hash(command+keySeparator+key)+SuffixNative)
+	return filepath.Join(string(p.dir), p.Key+nativeSeparator+hash(command+keySeparator+key)+suffixNative)
 }
 
-func Hash(s string) string {
+func hash(s string) string {
 	h := uint64(0xcbf29ce484222325)
 	for i := range len(s) {
 		h ^= uint64(s[i])
@@ -133,7 +133,7 @@ func (d Dir) Prune(now time.Time) error {
 			continue
 		}
 		info, err := e.Info()
-		if err == nil && now.Sub(info.ModTime()) > MaxAge {
+		if err == nil && now.Sub(info.ModTime()) > maxAge {
 			errs = append(errs, os.Remove(filepath.Join(string(d), e.Name())))
 		}
 	}

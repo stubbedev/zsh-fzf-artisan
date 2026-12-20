@@ -32,9 +32,9 @@ const (
 	AppConfig          = "config/app.php"
 	ConsoleKernel      = "app/Console/Kernel.php"
 	EnvPrefix          = ".env."
-	PhpunitXML         = "phpunit.xml"
-	PhpunitXMLDist     = "phpunit.xml.dist"
-	PhpunitDistXML     = "phpunit.dist.xml"
+	phpunitXML         = "phpunit.xml"
+	phpunitXMLDist     = "phpunit.xml.dist"
+	phpunitDistXML     = "phpunit.dist.xml"
 	nodeModules        = "node_modules"
 	hiddenPrefix       = string(rune(token.CharDot))
 
@@ -43,6 +43,8 @@ const (
 	errMissing  = "no %s file in %s or any parent directory: %w"
 	errNotFound = ArtisanFile + " not found"
 )
+
+var PhpunitConfigs = []string{phpunitXML, phpunitXMLDist, phpunitDistXML}
 
 var ErrNotFound = errors.New(errNotFound)
 

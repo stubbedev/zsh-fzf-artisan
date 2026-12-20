@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 )
 
@@ -36,7 +37,7 @@ func (l *Library) Open(path string) (*File, error) {
 	if f, ok := l.files[path]; ok {
 		return f, nil
 	}
-	f, err := Open(path)
+	f, err := openFile(path)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +52,7 @@ func (l *Library) Add(f *File) {
 }
 
 func (l *Library) Class(fqn string) (*File, ClassLike, bool) {
-	key := strings.ToLower(strings.TrimPrefix(fqn, namespaceSeparator))
+	key := strings.ToLower(lexer.TrimLeadingSeparator(fqn))
 	e, ok := l.classes[key]
 	if !ok {
 		e = l.load(fqn)

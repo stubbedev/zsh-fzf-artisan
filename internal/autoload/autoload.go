@@ -11,6 +11,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/hostfs"
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
@@ -22,10 +23,10 @@ const (
 
 	appNamespace = "App" + token.TextNamespaceSeparator
 
-	ComposerDir   = "composer"
-	InstalledFile = "installed.json"
+	composerDir   = "composer"
+	installedName = "installed.json"
 	Lockfile      = "composer.lock"
-	Installed     = project.VendorDir + token.TextPathSeparator + ComposerDir + token.TextPathSeparator + InstalledFile
+	Installed     = project.VendorDir + token.TextPathSeparator + composerDir + token.TextPathSeparator + installedName
 
 	errLoad      = "loading composer autoload for %s: %w"
 	errInstalled = "reading %s: %w"
@@ -48,7 +49,7 @@ func Load(projectDir string) (*Autoload, error) {
 }
 
 func (a *Autoload) Locate(fqn string) string {
-	fqn = strings.TrimPrefix(fqn, token.TextNamespaceSeparator)
+	fqn = lexer.TrimLeadingSeparator(fqn)
 	if a.composer == nil {
 		rel, ok := strings.CutPrefix(fqn, appNamespace)
 		if !ok {
@@ -98,7 +99,7 @@ type installedPackage struct {
 }
 
 func (a *Autoload) InstalledPath() string {
-	return filepath.Join(a.VendorDir(), ComposerDir, InstalledFile)
+	return filepath.Join(a.VendorDir(), composerDir, installedName)
 }
 
 func (a *Autoload) Packages() ([]Package, error) {
@@ -118,7 +119,7 @@ func (a *Autoload) Packages() ([]Package, error) {
 		}
 		file.Packages = legacy
 	}
-	base := filepath.Join(a.VendorDir(), ComposerDir)
+	base := filepath.Join(a.VendorDir(), composerDir)
 	out := make([]Package, 0, len(file.Packages))
 	for _, p := range file.Packages {
 		dir := filepath.Join(a.VendorDir(), filepath.FromSlash(p.Name))

@@ -1,16 +1,24 @@
 package catalog
 
 import (
+	"encoding/xml"
+	"fmt"
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/phpdoc"
 	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+)
+
+const (
+	errPhpunit = "reading the test suites of %s: %w"
 )
 
 const (
@@ -85,7 +93,7 @@ func scanTests(f *phpsrc.File, tests, groups map[string]struct{}) {
 func hasAttribute(f *phpsrc.File, groups ast.Nodes[ast.AttributeGroup], short string) bool {
 	for _, g := range groups.All() {
 		for _, a := range g.Attrs().All() {
-			if strings.EqualFold(phpsrc.ShortName(f.Text(a.Name().Node())), short) {
+			if strings.EqualFold(lexer.LastSegment(f.Text(a.Name().Node())), short) {
 				return true
 			}
 		}
@@ -96,7 +104,7 @@ func hasAttribute(f *phpsrc.File, groups ast.Nodes[ast.AttributeGroup], short st
 func groupAttributes(f *phpsrc.File, groups ast.Nodes[ast.AttributeGroup], out map[string]struct{}) {
 	for _, g := range groups.All() {
 		for _, a := range g.Attrs().All() {
-			if !strings.EqualFold(phpsrc.ShortName(f.Text(a.Name().Node())), groupAttribute) || a.Args().IsNil() {
+			if !strings.EqualFold(lexer.LastSegment(f.Text(a.Name().Node())), groupAttribute) || a.Args().IsNil() {
 				continue
 			}
 			for _, arg := range a.Args().Args().All() {
@@ -114,4 +122,32 @@ func hasTag(src string, doc *phpdoc.Doc, comment ast.Span, name string) bool {
 	}
 	doc.Parse(src, comment)
 	return slices.ContainsFunc(doc.Tags, func(t phpdoc.Tag) bool { return t.Name.Text(src) == name })
+}
+
+type phpunitConfig struct {
+	Suites []struct {
+		Name string `xml:"name,attr"`
+	} `xml:"testsuites>testsuite"`
+}
+
+func (b *builder) testsuiteNames(dir string) []string {
+	set := map[string]struct{}{}
+	for _, name := range project.PhpunitConfigs {
+		path := filepath.Join(dir, name)
+		data, ok := b.read(path)
+		if !ok {
+			continue
+		}
+		var config phpunitConfig
+		if err := xml.Unmarshal(data, &config); err != nil {
+			b.note(fmt.Errorf(errPhpunit, path, err))
+			continue
+		}
+		for _, suite := range config.Suites {
+			if suite.Name != token.TextNone {
+				set[suite.Name] = struct{}{}
+			}
+		}
+	}
+	return sorted(set)
 }

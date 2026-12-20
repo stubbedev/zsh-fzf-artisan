@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
@@ -122,7 +123,7 @@ func (a *analysis) ref(e ast.Expr) (console.Ref, bool) {
 		switch name {
 		case methodArgument, methodGetArgument:
 			kind = console.KindArgument
-		case methodOption, console.GetOptionCall:
+		case methodOption, console.MethodGetOption:
 			kind = console.KindOption
 		default:
 			if passthroughMethods[name] {
@@ -141,7 +142,7 @@ func (a *analysis) ref(e ast.Expr) (console.Ref, bool) {
 		return console.Ref{Kind: kind, Name: value}, ok && value != token.TextNone
 	case ast.KindStaticCall:
 		call := ast.Narrow[ast.StaticCall](e)
-		if phpsrc.ShortName(f.Class(call.Class())) == strFacade && passthroughStatic[lower(f.Identifier(call.Name()))] {
+		if lexer.LastSegment(f.Class(call.Class())) == strFacade && passthroughStatic[lower(f.Identifier(call.Name()))] {
 			return a.ref(f.Arg(call.Args(), 0, paramValue))
 		}
 	case ast.KindVariable:

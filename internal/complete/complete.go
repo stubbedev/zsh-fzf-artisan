@@ -11,12 +11,12 @@ import (
 )
 
 const (
-	TitleCommand   = "Artisan Command"
-	TitleNamespace = "Artisan Namespace"
-	TitleArgs      = "Artisan Args"
+	titleCommand   = "Artisan Command"
+	titleNamespace = "Artisan Namespace"
+	titleArgs      = "Artisan Args"
 	titlePrefix    = "Artisan "
-	MultiPrefix    = "MULTI\t"
-	FilesDirective = "__ARTISAN_FILES__"
+	multiPrefix    = "MULTI\t"
+	filesDirective = "__ARTISAN_FILES__"
 
 	nativeArgumentPrefix = "arg:"
 	commandArgument      = "command"
@@ -28,10 +28,10 @@ const (
 	segmentDir       = "dir"
 	segmentDirectory = "directory"
 
-	descFilter       = "Filter which tests to run (phpunit)"
-	descGroup        = "Only run tests from the specified group(s) (phpunit)"
-	descExcludeGroup = "Exclude tests from the specified group(s) (phpunit)"
-	descTestsuite    = "Only run tests from the specified test suite (phpunit)"
+	descriptionFilter       = "Filter which tests to run (phpunit)"
+	descriptionGroup        = "Only run tests from the specified group(s) (phpunit)"
+	descriptionExcludeGroup = "Exclude tests from the specified group(s) (phpunit)"
+	descriptionTestsuite    = "Only run tests from the specified test suite (phpunit)"
 
 	hintOptional   = " [optional value]"
 	hintRepeatable = " [repeatable]"
@@ -50,10 +50,10 @@ const (
 var pathSegments = []string{segmentPath, segmentPaths, segmentFile, segmentFiles, segmentDir, segmentDirectory}
 
 var testPassthrough = []console.Option{
-	{Name: console.OptionFilter, Description: descFilter, AcceptValue: true, ValueRequired: true},
-	{Name: console.OptionGroup, Description: descGroup, AcceptValue: true, ValueRequired: true},
-	{Name: console.OptionExcludeGroup, Description: descExcludeGroup, AcceptValue: true, ValueRequired: true},
-	{Name: console.OptionTestsuite, Description: descTestsuite, AcceptValue: true, ValueRequired: true},
+	{Name: console.OptionFilter, Description: descriptionFilter, AcceptValue: true, ValueRequired: true},
+	{Name: console.OptionGroup, Description: descriptionGroup, AcceptValue: true, ValueRequired: true},
+	{Name: console.OptionExcludeGroup, Description: descriptionExcludeGroup, AcceptValue: true, ValueRequired: true},
+	{Name: console.OptionTestsuite, Description: descriptionTestsuite, AcceptValue: true, ValueRequired: true},
 }
 
 type Request struct {
@@ -147,7 +147,7 @@ type Values interface {
 
 func Commands(commands []console.Command) []byte {
 	var b bytes.Buffer
-	b.WriteString(TitleCommand)
+	b.WriteString(titleCommand)
 	b.WriteByte(token.CharNewline)
 	for i := range commands {
 		c := &commands[i]
@@ -193,7 +193,7 @@ func Namespace(listing []byte, namespace string) []byte {
 		body = rest
 		if bytes.HasPrefix(line, prefix) {
 			if b.Len() == 0 {
-				b.WriteString(TitleNamespace)
+				b.WriteString(titleNamespace)
 				b.WriteByte(token.CharNewline)
 			}
 			b.Write(line)
@@ -280,7 +280,7 @@ type line struct{ b bytes.Buffer }
 
 func (l *line) title(multi bool, title string) {
 	if multi {
-		l.b.WriteString(MultiPrefix)
+		l.b.WriteString(multiPrefix)
 	}
 	l.b.WriteString(title)
 	l.b.WriteByte(token.CharNewline)
@@ -332,7 +332,7 @@ func Args(l Line, cmd *console.Command, values Values) []byte {
 					}
 				case PathLike(o.Name):
 					out.title(false, titlePrefix+flag)
-					out.item(FilesDirective)
+					out.item(filesDirective)
 				default:
 					out.title(false, titlePrefix+flag)
 				}
@@ -349,13 +349,13 @@ func Args(l Line, cmd *console.Command, values Values) []byte {
 					out.item(v, valueFor+o.Name)
 				}
 			case PathLike(o.Name):
-				out.item(FilesDirective)
+				out.item(filesDirective)
 			}
 			return out.b.Bytes()
 		}
 	}
 
-	out.title(false, TitleArgs)
+	out.title(false, titleArgs)
 	position := 0
 	emitted := false
 	firstEmpty := token.TextNone

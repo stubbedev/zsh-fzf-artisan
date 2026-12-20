@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
@@ -15,11 +16,11 @@ import (
 const (
 	methodConfigure = "configure"
 
-	callSetName        = "setname"
-	callSetDescription = "setdescription"
-	callSetHidden      = "sethidden"
-	callSetAliases     = "setaliases"
-	callSetDefault     = "setdefault"
+	methodSetName        = "setname"
+	methodSetDescription = "setdescription"
+	methodSetHidden      = "sethidden"
+	methodSetAliases     = "setaliases"
+	methodSetDefault     = "setdefault"
 
 	fnClassUses = "class_uses_recursive"
 
@@ -340,32 +341,32 @@ func (e *evaluator) methodCall(fr frame, call ast.MethodCall) {
 	name := strings.ToLower(f.Identifier(call.Name()))
 	if fr.owner >= e.own {
 		switch name {
-		case callSetName, callSetDescription, callSetHidden, callSetAliases:
+		case methodSetName, methodSetDescription, methodSetHidden, methodSetAliases:
 			return
 		}
 	}
 	switch name {
-	case callSetDefault:
+	case methodSetDefault:
 		e.setDefault(fr, call)
-	case callSetName:
+	case methodSetName:
 		e.def.name.offer(p.text(p.at(0, propName)))
-	case callSetDescription:
+	case methodSetDescription:
 		e.def.description.offer(p.text(p.at(0, propDescription)))
-	case callSetHidden:
+	case methodSetHidden:
 		hidden := p.at(0, propHidden)
 		if hidden.e.IsNil() {
 			e.def.hidden.offer(true, true)
 		} else {
 			e.def.hidden.offer(boolValue(hidden.f, hidden.e))
 		}
-	case callSetAliases:
+	case methodSetAliases:
 		aliases := p.at(0, propAliases)
 		e.def.aliases.offer(stringList(aliases.f, aliases.e))
-	case console.AddArgumentCall:
+	case console.MethodAddArgument:
 		if a, ok := argumentFrom(p); ok {
 			e.def.added = append(e.def.added, a)
 		}
-	case console.AddOptionCall:
+	case console.MethodAddOption:
 		if o, ok := optionFrom(p); ok {
 			e.def.addedOpts = append(e.def.addedOpts, o...)
 		}
@@ -390,12 +391,12 @@ func (e *evaluator) staticCall(fr frame, call ast.StaticCall) {
 
 func (e *evaluator) newExpr(fr frame, n ast.New) {
 	p := e.params(fr, n.Args())
-	switch phpsrc.ShortName(fr.f.Class(n.Class())) {
-	case console.InputArgumentClass:
+	switch lexer.LastSegment(fr.f.Class(n.Class())) {
+	case console.ClassInputArgument:
 		if a, ok := argumentFrom(p); ok {
 			e.def.added = append(e.def.added, a)
 		}
-	case console.InputOptionClass:
+	case console.ClassInputOption:
 		if o, ok := optionFrom(p); ok {
 			e.def.addedOpts = append(e.def.addedOpts, o...)
 		}
@@ -405,7 +406,7 @@ func (e *evaluator) newExpr(fr frame, n ast.New) {
 func (e *evaluator) setDefault(fr frame, call ast.MethodCall) {
 	f := fr.f
 	target, ok := ast.As[ast.MethodCall](call.Object())
-	if !ok || strings.ToLower(f.Identifier(target.Name())) != console.GetOptionCall {
+	if !ok || strings.ToLower(f.Identifier(target.Name())) != console.MethodGetOption {
 		return
 	}
 	option, ok := e.text(fr, value{f, f.Arg(target.Args(), 0, propName)})

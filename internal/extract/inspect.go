@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
@@ -37,19 +38,19 @@ const (
 	methodSuggestValues       = "suggestvalues"
 	methodSuggestValue        = "suggestvalue"
 
-	classArr            = "Arr"
-	classRule           = "Rule"
-	classIn             = "In"
-	classEnum           = "Enum"
-	inputOptionSuggest  = 5
-	inputArgSuggest     = 4
-	namedSuggest        = "suggestedValues"
-	namedOptions        = "options"
-	promptOptionsIndex  = 1
-	ruleSeparator       = "|"
-	ruleListSeparator   = ","
-	ruleInPrefix        = "in:"
-	choiceMethodChoices = "choices"
+	classArr             = "Arr"
+	classRule            = "Rule"
+	classIn              = "In"
+	classEnum            = "Enum"
+	inputOptionSuggest   = 5
+	inputArgSuggest      = 4
+	paramSuggestedValues = "suggestedValues"
+	paramOptions         = "options"
+	promptOptionsIndex   = 1
+	ruleSeparator        = "|"
+	ruleListSeparator    = ","
+	ruleInPrefix         = "in:"
+	choiceMethodChoices  = "choices"
 )
 
 var promptMethods = map[string]bool{methodChoice: true, methodAnticipate: true, methodAskWithCompletion: true}
@@ -155,7 +156,7 @@ func (a *analysis) inspectStaticCall(c ctx, call ast.StaticCall) {
 		if enum, ok := a.classOf(c, call.Class()); ok {
 			a.emit(r, a.enumValues(enum, fieldValue))
 		}
-	case phpsrc.ShortName(f.Class(call.Class())) == classArr && (method == methodGet || method == methodHas || method == methodExists):
+	case lexer.LastSegment(f.Class(call.Class())) == classArr && (method == methodGet || method == methodHas || method == methodExists):
 		if r, ok := a.ref(f.Arg(call.Args(), 1, paramKey)); ok {
 			a.emit(r, a.keys(c, f.Arg(call.Args(), 0, paramArray)))
 		}
@@ -173,18 +174,18 @@ func (a *analysis) inspectMethodCall(c ctx, call ast.MethodCall) {
 		if r, ok := a.ref(f.Arg(call.Args(), 0, paramKey)); ok {
 			a.emit(r, a.keys(c, call.Object()))
 		}
-	case console.AddOptionCall:
+	case console.MethodAddOption:
 		a.suggested(c, console.KindOption, call.Args(), inputOptionSuggest)
-	case console.AddArgumentCall:
+	case console.MethodAddArgument:
 		a.suggested(c, console.KindArgument, call.Args(), inputArgSuggest)
 	}
 }
 
 func (a *analysis) inspectNew(c ctx, n ast.New) {
-	switch phpsrc.ShortName(c.file.Class(n.Class())) {
-	case console.InputOptionClass:
+	switch lexer.LastSegment(c.file.Class(n.Class())) {
+	case console.ClassInputOption:
 		a.suggested(c, console.KindOption, n.Args(), inputOptionSuggest)
-	case console.InputArgumentClass:
+	case console.ClassInputArgument:
 		a.suggested(c, console.KindArgument, n.Args(), inputArgSuggest)
 	}
 }
@@ -194,7 +195,7 @@ func (a *analysis) suggested(c ctx, kind console.Kind, args ast.ArgList, at int)
 	if !ok || name == token.TextNone {
 		return
 	}
-	a.emit(console.Ref{Kind: kind, Name: name}, a.strings(c, c.file.Arg(args, at, namedSuggest)))
+	a.emit(console.Ref{Kind: kind, Name: name}, a.strings(c, c.file.Arg(args, at, paramSuggestedValues)))
 }
 
 func (a *analysis) inspectSuggest(c ctx, stmt ast.If) {
@@ -242,7 +243,7 @@ func (a *analysis) promptValues(c ctx, e ast.Expr) []string {
 	case ast.KindCall:
 		call := ast.Narrow[ast.Call](e)
 		if promptFunctions[f.Function(call)] {
-			return a.promptOptions(c, f.Arg(call.Args(), promptOptionsIndex, namedOptions))
+			return a.promptOptions(c, f.Arg(call.Args(), promptOptionsIndex, paramOptions))
 		}
 	}
 	return nil
@@ -303,7 +304,7 @@ func (a *analysis) ruleValues(c ctx, e ast.Expr) []string {
 		return out
 	case ast.KindStaticCall:
 		call := ast.Narrow[ast.StaticCall](e)
-		if phpsrc.ShortName(f.Class(call.Class())) != classRule {
+		if lexer.LastSegment(f.Class(call.Class())) != classRule {
 			return nil
 		}
 		switch lower(f.Identifier(call.Name())) {
@@ -318,7 +319,7 @@ func (a *analysis) ruleValues(c ctx, e ast.Expr) []string {
 		}
 	case ast.KindNew:
 		n := ast.Narrow[ast.New](e)
-		switch phpsrc.ShortName(f.Class(n.Class())) {
+		switch lexer.LastSegment(f.Class(n.Class())) {
 		case classIn:
 			return a.strings(c, f.Arg(n.Args(), 0, paramValues))
 		case classEnum:

@@ -2,7 +2,6 @@ package console
 
 import (
 	"bytes"
-	"iter"
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/token"
@@ -71,7 +70,7 @@ func flags(set ...byte) string {
 
 func Decode(data []byte) []Command {
 	var commands []Command
-	for line := range lines(data) {
+	for line := range snapshot.Records(data) {
 		fields := splitFields(line)
 		switch line[0] {
 		case recordCommand:
@@ -94,7 +93,7 @@ func Decode(data []byte) []Command {
 func Lookup(data []byte, name string) (Command, bool) {
 	var found Command
 	in := false
-	for line := range lines(data) {
+	for line := range snapshot.Records(data) {
 		switch line[0] {
 		case recordCommand:
 			if in {
@@ -141,23 +140,6 @@ func field(line []byte, i int) []byte {
 		return rest[:j]
 	}
 	return rest
-}
-
-func lines(data []byte) iter.Seq[[]byte] {
-	return func(yield func([]byte) bool) {
-		for len(data) > 0 {
-			i := bytes.IndexByte(data, recordSeparator)
-			var line []byte
-			if i < 0 {
-				line, data = data, nil
-			} else {
-				line, data = data[:i], data[i+1:]
-			}
-			if len(line) > 0 && !yield(line) {
-				return
-			}
-		}
-	}
 }
 
 type fieldList struct {

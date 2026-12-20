@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
@@ -68,7 +69,7 @@ func chain(f *phpsrc.File, e ast.Expr) (Command, bool) {
 			continue
 		case ast.KindStaticCall:
 			call := ast.Narrow[ast.StaticCall](e)
-			if phpsrc.ShortName(f.Class(call.Class())) != facade || !strings.EqualFold(f.Identifier(call.Name()), method) {
+			if lexer.LastSegment(f.Class(call.Class())) != facade || !strings.EqualFold(f.Identifier(call.Name()), method) {
 				return Command{}, false
 			}
 			signature, ok := f.String(f.Arg(call.Args(), 0, paramSignature))

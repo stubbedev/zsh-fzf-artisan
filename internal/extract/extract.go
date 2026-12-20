@@ -25,8 +25,7 @@ const (
 	methodGetArgument   = "getargument"
 	methodPromptMissing = "promptformissingargumentsusing"
 
-	attrName            = "name"
-	attrSuggestedValues = "suggestedValues"
+	attrName = "name"
 
 	fnArrayWalk = "array_walk"
 	fnUsort     = "usort"
@@ -368,9 +367,9 @@ var attributeSuggestions = map[console.Kind]int{console.KindArgument: 2, console
 func (a *analysis) bindAttributedParams(params ast.Nodes[ast.Param], s *scope) {
 	for _, p := range params.All() {
 		kind := console.KindArgument
-		attr, ok := a.file.Attribute(p.Attrs(), console.ArgumentAttribute)
+		attr, ok := a.file.Attribute(p.Attrs(), console.AttrArgument)
 		if !ok {
-			attr, ok = a.file.Attribute(p.Attrs(), console.OptionAttribute)
+			attr, ok = a.file.Attribute(p.Attrs(), console.AttrOption)
 			kind = console.KindOption
 		}
 		if !ok {
@@ -387,7 +386,7 @@ func (a *analysis) bindAttributedParams(params ast.Nodes[ast.Param], s *scope) {
 			continue
 		}
 		here := a.here()
-		a.emit(r, a.strings(here, a.file.Arg(attr.Args(), attributeSuggestions[kind], attrSuggestedValues)))
+		a.emit(r, a.strings(here, a.file.Arg(attr.Args(), attributeSuggestions[kind], paramSuggestedValues)))
 		if class := a.typeClass(p.Type()); class != token.TextNone {
 			if enum, ok := a.classNamed(a.file, class); ok {
 				a.emit(r, a.enumValues(enum, fieldValue))

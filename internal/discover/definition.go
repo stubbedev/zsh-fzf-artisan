@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/lexer"
 	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
@@ -64,8 +65,8 @@ const (
 )
 
 var modeConstants = map[string]map[string]int{
-	console.InputArgumentClass: {modeRequired: argRequired, modeOptional: argOptional, modeIsArray: argIsArray},
-	console.InputOptionClass: {
+	console.ClassInputArgument: {modeRequired: argRequired, modeOptional: argOptional, modeIsArray: argIsArray},
+	console.ClassInputOption: {
 		modeValueNone: optValueNone, modeValueRequired: optValueRequired, modeValueOptional: optValueOptional,
 		modeValueIsArray: optIsArray, modeValueNegatable: optNegatable, modeDeprecated: optDeprecated, modeHidden: optHidden,
 	},
@@ -142,7 +143,7 @@ func (d *definition) invokable(f *phpsrc.File, m ast.Method) {
 		typ, nullable := paramType(f, p.Type())
 		variadic, hasDefault := p.Variadic(), !p.Default().IsNil()
 		name := console.Kebab(strings.TrimPrefix(f.Text(p.Var().Node()), phpsrc.VariablePrefix))
-		if attr, ok := f.Attribute(p.Attrs(), console.ArgumentAttribute); ok {
+		if attr, ok := f.Attribute(p.Attrs(), console.AttrArgument); ok {
 			args := attr.Args()
 			if s, ok := f.String(f.Arg(args, 1, propName)); ok && s != token.TextNone {
 				name = s
@@ -154,7 +155,7 @@ func (d *definition) invokable(f *phpsrc.File, m ast.Method) {
 			})
 			continue
 		}
-		attr, ok := f.Attribute(p.Attrs(), console.OptionAttribute)
+		attr, ok := f.Attribute(p.Attrs(), console.AttrOption)
 		if !ok {
 			continue
 		}
@@ -253,7 +254,7 @@ func mode(v value) (int, bool) {
 		return n, err == nil
 	case ast.KindClassConstFetch:
 		fetch := ast.Narrow[ast.ClassConstFetch](e)
-		n, ok := modeConstants[phpsrc.ShortName(f.Class(fetch.Class()))][f.Identifier(fetch.Name())]
+		n, ok := modeConstants[lexer.LastSegment(f.Class(fetch.Class()))][f.Identifier(fetch.Name())]
 		return n, ok
 	case ast.KindBinary:
 		b := ast.Narrow[ast.Binary](e)
@@ -286,7 +287,7 @@ func envDefault(v value) (value, bool) {
 		}
 	case ast.KindStaticCall:
 		call := ast.Narrow[ast.StaticCall](v.e)
-		if phpsrc.ShortName(v.f.Class(call.Class())) == classEnv && strings.EqualFold(v.f.Identifier(call.Name()), methodEnvGet) {
+		if lexer.LastSegment(v.f.Class(call.Class())) == classEnv && strings.EqualFold(v.f.Identifier(call.Name()), methodEnvGet) {
 			return value{v.f, v.f.Arg(call.Args(), 1, phpsrc.ParamDefault)}, true
 		}
 	}

@@ -17,7 +17,8 @@ every other package uses it:
 
 Tests take their inputs and expected outputs from files under the package's
 `testdata` directory, read through `internal/casefile` and compared with
-`internal/golden` (`go test ./... -update` rewrites golden files).
+`internal/golden` (`go test ./internal/<package> -update` rewrites that
+package's golden files).
 `internal/literals` fails on any literal outside a `const` declaration.
 
 ## Development
