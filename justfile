@@ -44,6 +44,7 @@ cross target:
 
 [doc("Build the Nix package with its tests, re-fetching the Go modules so a stale vendorHash fails")]
 nix:
+    nix build --print-build-logs .#default.goModules
     nix build --print-build-logs --rebuild .#default.goModules
     nix build --print-build-logs .#default
 
