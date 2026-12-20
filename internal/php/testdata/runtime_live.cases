@@ -1,0 +1,16 @@
+# command      kind      name    whether Tab on it asks Laravel live (testdata/runtime boots these commands)
+plain          argument  id      false
+plain          option    format  false
+plain          option    tag     true
+retry          argument  id      true
+retry          argument  other   false
+retry          option    format  false
+retry          option    queue   false
+retry          option    tag     true
+retry:queue    argument  id      true
+retry:queue    argument  other   false
+retry:queue    option    queue   true
+opaque         argument  other   true
+opaque         option    queue   true
+opaque:parent  argument  other   true
+opaque:parent  option    queue   true

@@ -29,6 +29,9 @@ const (
 	lookupCases      = "lookup.cases"
 	liveCases        = "live.cases"
 	liveFields       = 5
+	runtimeLive      = "runtime_live.cases"
+	runtimeLiveWords = 4
+	runtimeProject   = "runtime"
 	countCases       = "count.cases"
 	countFields      = 2
 	argvScript       = "argv.sh"
@@ -64,6 +67,7 @@ const (
 	errLookup    = "LookupValues(%q, %s, %v) = %v, want %v"
 	errLive      = "Live(%q, %s, %v) = %v, want %v"
 	errCount     = "Count(%q) = %d, want %d"
+	errProblems  = "runtime collection problems: %q"
 	errWantName  = "unknown want %q"
 	errKindName  = "unknown kind %q"
 	errErrorName = "unknown error %q"
@@ -304,6 +308,25 @@ func TestLive(t *testing.T) {
 		ref := caseRef(t, c[2], c[3])
 		if got, want := php.Live([]byte(c[0]), c[1], ref), casefile.Bool(t, c[4]); got != want {
 			t.Errorf(errLive, c[0], c[1], ref, got, want)
+		}
+	}
+}
+
+func TestRuntimeMarksLiveOnlyTheInputsACompleteOverrideAnswers(t *testing.T) {
+	t.Parallel()
+
+	dir, err := filepath.Abs(filepath.Join(casefile.Dir, runtimeProject))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := php.Collect(t.Context(), php.Exec{Binary: php.Default}, project.Project{Dir: dir}, php.WantValues)
+	if problems := php.Problems(rt.Values); len(problems) > 0 {
+		t.Fatalf(errProblems, problems)
+	}
+	for _, c := range casefile.Fixed(t, runtimeLive, runtimeLiveWords) {
+		ref := caseRef(t, c[1], c[2])
+		if got, want := php.Live(rt.Values, c[0], ref), casefile.Bool(t, c[3]); got != want {
+			t.Errorf(errLive, rt.Values, c[0], ref, got, want)
 		}
 	}
 }

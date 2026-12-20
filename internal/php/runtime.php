@@ -47,6 +47,66 @@ $suggest = static function ($command, array $tokens, int $current): array {
     return $values;
 };
 
+$handled = static function (ReflectionMethod $method) use (&$handled): ?array {
+    $class = $method->getDeclaringClass();
+    if ($class->getName() === Command::class) {
+        return [];
+    }
+    $start = $method->getStartLine();
+    $source = implode('', array_slice(file($method->getFileName()), $start - 1, $method->getEndLine() - $start + 1));
+    $tokens = array_values(array_filter(
+        token_get_all('<?php '.$source),
+        static fn ($t): bool => ! is_array($t) || ! in_array($t[0], [T_OPEN_TAG, T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true),
+    ));
+    [$input, $suggestions] = array_map(static fn (ReflectionParameter $p): string => '$'.$p->getName(), $method->getParameters());
+    $text = static fn ($t): string => is_array($t) ? $t[1] : $t;
+    $at = static function (int $i, array $want) use ($tokens, $text): bool {
+        foreach ($want as $offset => $expected) {
+            if (! isset($tokens[$i + $offset]) || strcasecmp($text($tokens[$i + $offset]), $expected) !== 0) {
+                return false;
+            }
+        }
+
+        return true;
+    };
+    $kinds = ['mustsuggestargumentvaluesfor' => 'argument', 'mustsuggestoptionvaluesfor' => 'option'];
+    $out = [];
+    $body = false;
+    for ($i = 0, $n = count($tokens); $i < $n; $i++) {
+        $t = $tokens[$i];
+        if (! $body) {
+            $body = $t === '{';
+            continue;
+        }
+        if ($at($i, ['parent', '::', 'complete', '(', $input, ',', $suggestions, ')'])) {
+            $parent = $class->getParentClass();
+            $inherited = $parent === false ? [] : $handled($parent->getMethod('complete'));
+            if ($inherited === null) {
+                return null;
+            }
+            $out = array_replace_recursive($out, $inherited);
+            $i += 7;
+            continue;
+        }
+        if (is_array($t) && $t[0] === T_STRING && in_array(strtolower($t[1]), ['func_get_args', 'func_get_arg', 'get_defined_vars'], true)) {
+            return null;
+        }
+        if ($text($t) !== $input) {
+            continue;
+        }
+        $kind = $kinds[strtolower($text($tokens[$i + 2] ?? ''))] ?? null;
+        $name = $tokens[$i + 4] ?? null;
+        if ($kind === null || ! in_array($text($tokens[$i + 1] ?? ''), ['->', '?->'], true) || ! $at($i + 3, ['(']) || ! $at($i + 5, [')'])
+            || ! is_array($name) || $name[0] !== T_CONSTANT_ENCAPSED_STRING || strpbrk($name[1], '\\$') !== false) {
+            return null;
+        }
+        $out[$kind][substr($name[1], 1, -1)] = true;
+        $i += 5;
+    }
+
+    return $out;
+};
+
 if (in_array('--values', $args, true) && class_exists(CompletionInput::class)) {
     $seen = [];
     foreach ($kernel->all() as $command) {
@@ -59,16 +119,16 @@ if (in_array('--values', $args, true) && class_exists(CompletionInput::class)) {
         try {
             $command->mergeApplicationDefinition();
             $native = $command->getNativeDefinition();
-            $completes = (new ReflectionMethod($command instanceof LazyCommand ? $command->getCommand() : $command, 'complete'))
-                ->getDeclaringClass()->getName() !== Command::class;
-            $closure = static fn ($input): bool => $completes || (method_exists($input, 'hasCompletion') && $input->hasCompletion());
+            $answers = $handled(new ReflectionMethod($command instanceof LazyCommand ? $command->getCommand() : $command, 'complete'));
+            $live = static fn (string $kind, $input): bool => $answers === null || isset($answers[$kind][$input->getName()])
+                || (method_exists($input, 'hasCompletion') && $input->hasCompletion());
             $placeholders = [];
             foreach ($native->getArguments() as $argument) {
                 $tokens = ['artisan', $name, ...$placeholders];
                 $values = $suggest($command, $tokens, count($tokens));
                 if ($values) {
                     $emit(['argument', $name, $argument->getName(), $values]);
-                } elseif ($closure($argument)) {
+                } elseif ($live('argument', $argument)) {
                     $emit(['live', 'argument', $name, $argument->getName()]);
                 }
                 $placeholders[] = '_';
@@ -80,7 +140,7 @@ if (in_array('--values', $args, true) && class_exists(CompletionInput::class)) {
                 $values = $suggest($command, ['artisan', $name, '--'.$option->getName().'='], 2);
                 if ($values) {
                     $emit(['option', $name, $option->getName(), $values]);
-                } elseif ($closure($option)) {
+                } elseif ($live('option', $option)) {
                     $emit(['live', 'option', $name, $option->getName()]);
                 }
             }
