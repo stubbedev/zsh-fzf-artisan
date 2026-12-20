@@ -2,6 +2,7 @@ package discover_test
 
 import (
 	"os"
+	"os/exec"
 	"reflect"
 	"slices"
 	"strings"
@@ -39,7 +40,7 @@ func TestParityWithArtisanList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := php.List(t.Context(), php.Exec{Binary: php.Default}, p)
+	out, err := php.List(t.Context(), php.Configured{Env: php.Env{LookupEnv: os.LookupEnv, LookPath: exec.LookPath}}, p)
 	if err != nil {
 		t.Fatal(err)
 	}

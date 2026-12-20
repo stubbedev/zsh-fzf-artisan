@@ -378,7 +378,7 @@ test-zsh: build
     fi
     print "zsh shim tests passed"
 
-[doc("Static command definitions must equal `php artisan list` of a real Laravel app")]
+[doc("Static command definitions must equal `artisan list` of a real Laravel app, run through the configured php")]
 parity app:
     ARTISAN_PARITY_APP={{quote(absolute_path(app))}} go test -count=1 -run Parity -v ./internal/discover
 
@@ -388,9 +388,10 @@ smoke app: build
     set -euo pipefail
     bin={{quote(absolute_path(bin))}}
     app={{quote(absolute_path(app))}}
-    ARTISAN_CACHE_DIR=$(mktemp -d)
-    export ARTISAN_CACHE_DIR
-    trap 'rm -rf "$ARTISAN_CACHE_DIR"' EXIT
+    scratch=$(mktemp -d)
+    trap 'rm -rf "$scratch"' EXIT
+    export ARTISAN_CACHE_DIR=$scratch/cache
+    mkdir "$ARTISAN_CACHE_DIR"
     complete() {
       "$bin" complete --cwd "$app" --current "$@"
     }
@@ -418,7 +419,12 @@ smoke app: build
       done <<<"$out"
     }
     defines() {
-      php "$app/artisan" help "$1" >/dev/null 2>&1
+      local run=() word
+      "$bin" invocation --cwd "$app" -- help "$1" >"$scratch/invocation" || exit
+      while IFS= read -r -d '' word; do
+        run+=("$word")
+      done <"$scratch/invocation"
+      (cd "${run[0]}" && "${run[@]:1}") >/dev/null 2>&1
     }
     config_publish=false
     if defines config:publish; then

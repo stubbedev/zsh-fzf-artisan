@@ -88,7 +88,7 @@ jobs:
     name: laravel-smoke (${{ matrix.app }})
     runs-on: ubuntu-latest
     env:
-      COMPOSE_FILE: ${{ github.workspace }}/test/container/compose.yaml
+      COMPOSE_FILE: ${{ github.workspace }}/${{ matrix.compose-file || 'test/container/compose.yaml' }}
       APP_DIR: ${{ github.workspace }}/app
       PHP_VERSION: ${{ matrix.php }}
       ARTISAN_PHP_COMMAND: ${{ matrix.php-command }}
@@ -119,11 +119,19 @@ jobs:
             laravel: "*"
             php: "8.5"
             php-command: docker compose exec -T app php
+            php-source: ARTISAN_PHP_COMMAND
           - app: Laravel latest through ARTISAN_PHP_PROJECT_DIR
             laravel: "*"
             php: "8.5"
             php-command: docker compose exec -T -w / app php
             php-project-dir: /var/www/html
+            php-source: ARTISAN_PHP_COMMAND
+          - app: Laravel latest through Sail, no php on PATH
+            laravel: "*"
+            php: "8.5"
+            sail: true
+            compose-file: app/compose.yaml
+            php-source: "Sail: vendor/bin/sail, no php on PATH"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -150,13 +158,32 @@ jobs:
         run: |
           read -ra packages <<<"$PACKAGES"
           composer require --no-interaction --prefer-dist --no-security-blocking --with-all-dependencies "${packages[@]}"
-      - name: Static definitions match artisan list
-        run: just parity app
+      - name: Install Sail and build its image
+        if: matrix.sail
+        working-directory: app
+        run: |
+          composer require --dev --no-interaction --prefer-dist --no-security-blocking laravel/sail
+          php artisan sail:install --no-interaction --with=none --php="$PHP_VERSION"
+      - name: Take php off PATH
+        if: matrix.sail
+        run: |
+          sudo rm "$(command -v php)"
+          if command -v php; then
+            exit 1
+          fi
       - name: Start the php container
         if: matrix.php-command
         run: docker compose up --detach --wait
+      - name: Start Sail
+        if: matrix.sail
+        working-directory: app
+        run: vendor/bin/sail up --detach --wait
+      - name: Static definitions match artisan list
+        run: just parity app
       - name: Completions against a real app
         run: just smoke app
-      - name: The container ran php
-        if: matrix.php-command
-        run: bin/artisan-comp doctor --cwd app | grep -F '(ARTISAN_PHP_COMMAND)'
+      - name: The engine ran the expected php
+        if: matrix.php-source
+        env:
+          PHP_SOURCE: ${{ matrix.php-source }}
+        run: bin/artisan-comp doctor --cwd app | grep -F "($PHP_SOURCE)"
