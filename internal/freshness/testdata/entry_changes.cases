@@ -1,0 +1,24 @@
+# sources  op  path in testdata/project  rename target ("" otherwise)  whether the sources must turn newer
+commands  remove  .env                            ""                  true
+commands  rename  .env                            .env.bak            true
+commands  rename  .env.example                    .env                true
+commands  remove  composer.lock                   ""                  true
+commands  remove  bootstrap/providers.php         ""                  true
+commands  remove  routes/console.php              ""                  true
+commands  remove  config/app.php                  ""                  true
+commands  rename  config/app.php                  config/old.php      true
+commands  remove  vendor/composer/installed.json  ""                  true
+commands  rename  vendor/composer/installed.json  vendor/composer/old true
+commands  remove  vendor                          ""                  true
+commands  remove  app/Console                     ""                  true
+commands  remove  app/Console/Kernel.php          ""                  true
+commands  create  config/cache.php                ""                  true
+commands  create  README.md                       ""                  false
+commands  rename  phpunit.xml                     phpunit.xml.dist    false
+commands  create  vendor/composer/autoload_real.php ""                false
+catalog   remove  .env.testing                    ""                  true
+catalog   rename  .env.testing                    .env.staging        true
+catalog   create  .env.staging                    ""                  true
+catalog   remove  phpunit.xml                     ""                  true
+catalog   rename  phpunit.xml                     phpunit.xml.dist    true
+catalog   remove  config/app.php                  ""                  true

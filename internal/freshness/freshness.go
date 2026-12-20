@@ -81,7 +81,25 @@ func (n *newest) result() time.Time {
 	return time.Time{}
 }
 
-func (n *newest) file(path string) { n.offer(modTime(path)) }
+func (n *newest) file(path string) {
+	nanos, err := changed(path)
+	if err != nil {
+		n.offer(nearestDir(path))
+		return
+	}
+	n.offerNanos(nanos)
+}
+
+func nearestDir(path string) (time.Time, bool) {
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		if t, ok := modTime(dir); ok {
+			return t, true
+		}
+		if filepath.Dir(dir) == dir {
+			return time.Time{}, false
+		}
+	}
+}
 
 func modTime(path string) (time.Time, bool) {
 	info, err := os.Stat(path)
@@ -125,15 +143,7 @@ func CatalogSources(p project.Project, lookupEnv func(string) (string, bool)) (t
 	for _, rel := range catalogFiles {
 		n.file(p.Path(rel))
 	}
-	if entries, err := os.ReadDir(p.Dir); err == nil {
-		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), project.EnvPrefix) {
-				if info, err := e.Info(); err == nil {
-					n.offer(info.ModTime(), true)
-				}
-			}
-		}
-	}
+	n.offer(modTime(p.Dir))
 	n.offer(gitHeadTime(p.Dir))
 	return n.result(), err
 }
