@@ -1,0 +1,2 @@
+# ARTISAN_PHP_COMMAND, {argv} standing for the argv-printing script
+"{argv} compose exec -T app php"

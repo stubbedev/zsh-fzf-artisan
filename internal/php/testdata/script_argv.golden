@@ -1,5 +1,7 @@
 {vendor}
 values
+-d
+display_errors=stderr
 --
 /srv/app/artisan
 --values

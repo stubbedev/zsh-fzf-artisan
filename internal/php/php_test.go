@@ -30,6 +30,8 @@ const (
 	argvScript       = "argv.sh"
 	scriptGolden     = "script_argv"
 	artisanGolden    = "artisan_argv"
+	commandGolden    = "command_line_argv"
+	commandLine      = "command_line.cases"
 	scriptInput      = "<?php echo 1;"
 	listArg          = "list"
 	valuesArg        = "--values"
@@ -45,6 +47,7 @@ const (
 	errorEscape      = "escape"
 	errorEmpty       = "empty"
 	lookupFixedWords = 4
+	scriptMarker     = "{argv}"
 
 	errSplit     = "Split(%q) = %q, want %q"
 	errSplitErr  = "Split(%q) error = %v, want %v"
@@ -167,6 +170,29 @@ func TestExecRunsInTheProjectWithTheArtisanPathOfItsRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkGolden(t, scriptGolden, strings.ReplaceAll(string(out), dir, vendorMarker))
+}
+
+func TestCommandLineRunsPHPWithErrorsOnStderr(t *testing.T) {
+	t.Parallel()
+
+	script, err := filepath.Abs(filepath.Join(casefile.Dir, argvScript))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := strings.ReplaceAll(casefile.Strings(t, commandLine)[0], scriptMarker, php.Join([]string{script}))
+	env := php.Env{
+		LookupEnv: func(name string) (string, bool) { return line, name == php.EnvCommand },
+		LookPath:  func(string) (string, error) { return token.TextNone, os.ErrNotExist },
+	}
+	out, err := php.Configured{Env: env}.Artisan(t.Context(), project.Project{Dir: dir}, listArg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, commandGolden, strings.ReplaceAll(string(out), dir, vendorMarker))
 }
 
 type run struct {

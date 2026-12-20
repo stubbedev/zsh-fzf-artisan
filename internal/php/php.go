@@ -32,6 +32,8 @@ const (
 	currentFlag   = "-c"
 	inputFlag     = "--input="
 	scriptArgs    = "--"
+	iniFlag       = "-d"
+	errorsStderr  = "display_errors=stderr"
 
 	waitDelay = 5 * time.Second
 
@@ -42,7 +44,11 @@ const (
 	argSeparator   = string(rune(token.CharSpace))
 )
 
-var ErrNoOutput = errors.New(errNoOutput)
+var (
+	ErrNoOutput = errors.New(errNoOutput)
+
+	iniSettings = []string{iniFlag, errorsStderr}
+)
 
 type Runner interface {
 	Artisan(ctx context.Context, p project.Project, args ...string) ([]byte, error)
@@ -86,7 +92,7 @@ func (e Exec) Script(ctx context.Context, p project.Project, script []byte, args
 }
 
 func (e Exec) run(ctx context.Context, p project.Project, stdin []byte, args []string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, e.Program(p.Dir), append(slices.Clip(e.Args), args...)...)
+	cmd := exec.CommandContext(ctx, e.Program(p.Dir), slices.Concat(e.Args, iniSettings, args)...)
 	cmd.Dir = p.Dir
 	cmd.WaitDelay = waitDelay
 	if stdin != nil {
@@ -103,7 +109,7 @@ func (e Exec) run(ctx context.Context, p project.Project, stdin []byte, args []s
 }
 
 func (e Exec) describe(args []string) string {
-	return Join(append(e.Words(), args...))
+	return Join(slices.Concat(e.Words(), iniSettings, args))
 }
 
 func lastLine(b []byte) string {

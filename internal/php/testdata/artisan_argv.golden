@@ -1,3 +1,5 @@
 {vendor}
+-d
+display_errors=stderr
 artisan
 list

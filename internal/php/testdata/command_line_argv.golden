@@ -1,0 +1,10 @@
+{vendor}
+compose
+exec
+-T
+app
+php
+-d
+display_errors=stderr
+artisan
+list
