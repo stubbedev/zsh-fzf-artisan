@@ -8,6 +8,8 @@ const (
 	ValueSeparator     = "="
 	EndOfOptions       = "--"
 	NamespaceSeparator = ":"
+	HelpCommand        = "help"
+	ListCommand        = "list"
 )
 
 type Argument struct {

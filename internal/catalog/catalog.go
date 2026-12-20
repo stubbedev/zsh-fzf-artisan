@@ -34,6 +34,7 @@ const (
 	PasswordBrokers
 	HTTPMethods
 	Shells
+	DescriptorFormats
 	numSets
 )
 
@@ -44,6 +45,7 @@ var tags = [numSets]string{
 	Tables: "table", Suites: "suite", Groups: "group", RouteNames: "route", Queues: "queue",
 	RouteURIs: "uri", PublishTags: "publishtag", FrameworkConfigs: "frameworkconfig",
 	PasswordBrokers: "broker", HTTPMethods: "httpmethod", Shells: "shell",
+	DescriptorFormats: "format",
 }
 
 func setOfTag(tag string) (Set, bool) {
@@ -156,6 +158,8 @@ func forName(command string, ref console.Ref) (Set, bool) {
 		return Queues, command == cmdQueueMonitor
 	case "shell":
 		return Shells, command == cmdCompletion
+	case "format":
+		return DescriptorFormats, command == console.HelpCommand || command == console.ListCommand
 	}
 	return 0, false
 }
@@ -186,9 +190,6 @@ func (c *Catalog) Encode() []byte {
 }
 
 func Values(data []byte, s Set) []string {
-	if s == HTTPMethods {
-		return httpMethods
-	}
 	prefix := []byte(tags[s] + separator)
 	start := 0
 	for {

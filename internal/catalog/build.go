@@ -29,6 +29,8 @@ const (
 	queueConfig       = "config/queue.php"
 	completionScripts = "Resources"
 	completionPrefix  = "completion."
+	descriptorHelper  = "Helper/DescriptorHelper.php"
+	registerNeedle    = "->register("
 	serviceProvider   = "ServiceProvider.php"
 	publishesNeedle   = "publishes"
 	schemaCreate      = "Schema::create("
@@ -115,6 +117,8 @@ func sources() []source {
 		two(Providers, PublishTags, func(b *builder, in Inputs) ([]string, []string) { return b.providersAndTags(in) }),
 		one(FrameworkConfigs, func(_ *builder, in Inputs) []string { return frameworkConfigs(in.Packages) }),
 		one(Shells, func(_ *builder, in Inputs) []string { return completionShells(in.Packages) }),
+		one(DescriptorFormats, func(b *builder, in Inputs) []string { return b.descriptorFormats(in.Packages) }),
+		one(HTTPMethods, func(*builder, Inputs) []string { return httpMethods }),
 	}
 	for _, s := range configSections {
 		out = append(out, one(s.set, func(b *builder, in Inputs) []string { return b.configKeys(in.Project.Path(s.file), s.key) }))
@@ -134,9 +138,6 @@ func Build(in Inputs) (*Catalog, error) {
 }
 
 func BuildSet(in Inputs, s Set) ([]string, error) {
-	if s == HTTPMethods {
-		return httpMethods, nil
-	}
 	b := &builder{}
 	for _, src := range sources() {
 		if i := slices.Index(src.sets, s); i >= 0 {
@@ -394,6 +395,20 @@ func completionShells(packages []autoload.Package) []string {
 		return out
 	}
 	return nil
+}
+
+func (b *builder) descriptorFormats(packages []autoload.Package) []string {
+	i := slices.IndexFunc(packages, func(p autoload.Package) bool { return p.Name == autoload.ConsolePackage })
+	if i < 0 {
+		return nil
+	}
+	data, ok := b.read(filepath.Join(packages[i].Dir, descriptorHelper))
+	if !ok {
+		return nil
+	}
+	set := map[string]struct{}{}
+	quotedAfter(string(data), registerNeedle, set)
+	return sorted(set)
 }
 
 func (b *builder) providersAndTags(in Inputs) ([]string, []string) {
