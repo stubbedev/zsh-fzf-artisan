@@ -33,18 +33,17 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
       - name: Vet
-        run: go vet ./...
+        run: just vet
       - name: Test
-        run: go test -race ./...
-      - name: Shell shims
+        run: just test -race
+      - name: Install the shells
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq zsh fish
-          go build -o bin/artisan-comp ./cmd/artisan-comp
-          zsh tests/zsh/completion_test.zsh bin/artisan-comp
-          fish -n artisan.fish
-          sh -n update-binary.sh
+      - name: Shell shims
+        run: just test-shims
 
   cross:
     runs-on: ubuntu-latest
@@ -58,10 +57,11 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
       - name: Build
         env:
           TARGET: ${{ matrix.target }}
-        run: GOOS=${TARGET%/*} GOARCH=${TARGET#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/artisan-comp
+        run: just cross "$TARGET"
 
   nix:
     runs-on: ubuntu-latest
@@ -72,8 +72,9 @@ jobs:
       - uses: DeterminateSystems/nix-installer-action@v23
         with:
           source-tag: v3.24.5
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
       - name: Build the package with its tests
-        run: nix build --print-build-logs .#default
+        run: just nix
 
   laravel-smoke:
     runs-on: ubuntu-latest
@@ -89,13 +90,10 @@ jobs:
           php-version: "8.4"
           tools: composer:v2
           coverage: none
-      - name: Build engine
-        run: go build -o bin/artisan-comp ./cmd/artisan-comp
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
       - name: Scaffold a real Laravel app
         run: composer create-project --no-interaction --prefer-dist laravel/laravel app
       - name: Static definitions match artisan list
-        env:
-          ARTISAN_PARITY_APP: ${{ github.workspace }}/app
-        run: go test -count=1 -run TestParityWithArtisanList -v ./internal/discover
+        run: just parity app
       - name: Completions against a real app
-        run: tests/smoke.sh bin/artisan-comp app
+        run: just smoke app

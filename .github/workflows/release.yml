@@ -18,32 +18,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the tag matches VERSION
-        run: |
-          if [ "v$(cat VERSION)" != "$GITHUB_REF_NAME" ]; then
-            echo "tag $GITHUB_REF_NAME does not match VERSION v$(cat VERSION)" >&2
-            exit 1
-          fi
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - run: go test ./...
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
+      - name: Check the tag matches VERSION
+        run: just verify-tag "$GITHUB_REF_NAME"
+      - name: Test
+        run: just test
       - name: Build every target
-        run: |
-          set -euo pipefail
-          mkdir -p dist/bin dist/sum
-          while read -r goos goarch target; do
-            asset="artisan-comp-$target"
-            GOOS=$goos GOARCH=$goarch CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "dist/bin/$asset" ./cmd/artisan-comp
-            (cd dist/bin && sha256sum "$asset" > "../sum/$asset.sha256")
-          done <<'TARGETS'
-          linux amd64 x86_64-unknown-linux-musl
-          linux arm64 aarch64-unknown-linux-musl
-          darwin amd64 x86_64-apple-darwin
-          darwin arm64 aarch64-apple-darwin
-          TARGETS
-      - name: The linux binary reports the tag
-        run: test "$(dist/bin/artisan-comp-x86_64-unknown-linux-musl version)" = "$(cat VERSION)"
+        run: just dist
       - uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/bin/*

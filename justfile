@@ -1,39 +1,333 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+bin := "bin/artisan-comp"
+dist := "dist"
+
+[doc("List all recipes")]
 default:
     @just --list --unsorted
 
+[doc("Run every gate in order: vet, lint, test, shims, build")]
 check: vet lint test test-shims build
 
+[doc("Static analysis of every package with go vet")]
 vet:
     go vet ./...
 
+[doc("Lint every package; settings live in .golangci.yml")]
 lint:
     golangci-lint run
 
+[doc("Format every Go source in place")]
 fmt:
     golangci-lint fmt
 
-test:
-    go test ./...
+[doc("Fail when a Go source is not formatted; what the pre-commit hook runs")]
+fmt-check:
+    golangci-lint fmt --diff
 
-build:
-    go build -trimpath -ldflags='-s -w' -o bin/artisan-comp ./cmd/artisan-comp
+[doc("Run the test suite of every package, passing extra go test flags through")]
+test *flags:
+    go test {{flags}} ./...
 
-test-shims: build
-    zsh tests/zsh/completion_test.zsh bin/artisan-comp
-    fish -n artisan.fish
-    sh -n update-binary.sh
-
+[doc("Run the benchmarks, against the Laravel app in ARTISAN_BENCH_APP when set")]
 bench:
     go test -run '^$' -bench . -benchmem ./...
 
+[doc("Build the completion engine into bin/")]
+build:
+    go build -trimpath -ldflags='-s -w' -o {{bin}} ./cmd/artisan-comp
+
+[doc("Cross-compile the engine for one GOOS/GOARCH target, discarding the output")]
+cross target:
+    GOOS={{quote(parent_directory(target))}} GOARCH={{quote(file_name(target))}} CGO_ENABLED=0 go build -o /dev/null ./cmd/artisan-comp
+
+[doc("Build the Nix package with its tests")]
+nix:
+    nix build --print-build-logs .#default
+
+[doc("Check the shell shims: the zsh completion test and syntax of the fish and sh scripts")]
+test-shims: test-zsh
+    fish -n artisan.fish
+    sh -n update-binary.sh
+
+[doc("Drive the zsh shim headlessly against the built engine with stubbed compsys")]
+test-zsh: build
+    #!/usr/bin/env zsh
+    emulate -L zsh
+    setopt no_unset pipe_fail
+
+    BIN={{quote(absolute_path(bin))}}
+    PLUGIN={{quote(justfile_directory() / "artisan.plugin.zsh")}}
+    [[ -x $BIN ]] || { print -u2 "binary not executable: $BIN"; exit 1 }
+
+    WORK=$(mktemp -d)
+    trap 'rm -rf "$WORK"' EXIT
+
+    PROJ=$WORK/proj
+    mkdir -p $PROJ/app/Console/Commands
+    touch $PROJ/artisan
+    cat >$PROJ/app/Console/Commands/SyncCommand.php <<'EOF'
+    <?php
+    class SyncCommand extends Command
+    {
+        protected $signature = 'app:sync {source} {--mode=} {--path=}';
+
+        public function handle(): int
+        {
+            if (!in_array($this->argument('source'), ['github', 'gitlab'])) {
+                return 1;
+            }
+            if (!in_array($this->option('mode'), ['fast', 'slow'])) {
+                return 1;
+            }
+            return 0;
+        }
+    }
+    EOF
+
+    mkdir -p $WORK/bin
+    cat >$WORK/list.json <<'EOF'
+    {"commands":[
+     {"name":"app:sync","description":"Sync things","definition":{
+       "arguments":{"source":{"is_array":false,"description":"The source"}},
+       "options":{
+         "mode":{"name":"--mode","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"Sync mode"},
+         "path":{"name":"--path","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"A path"}
+       }}},
+     {"name":"migrate","description":"Run migrations","definition":{"arguments":{},"options":{}}}
+    ]}
+    EOF
+    cat >$WORK/bin/php <<EOF
+    #!/bin/sh
+    cat "$WORK/list.json"
+    EOF
+    chmod +x $WORK/bin/php
+
+    export ARTISAN_CACHE_DIR=$WORK/cache
+    export _ARTISAN_PHP_BIN=$WORK/bin/php
+    mkdir -p $ARTISAN_CACHE_DIR/bin
+    ln -s $BIN $ARTISAN_CACHE_DIR/bin/artisan-comp
+    BINVER=$($BIN version)
+    print -r -- "$BINVER" >$ARTISAN_CACHE_DIR/bin/.version
+    zmodload zsh/datetime
+    print -r -- "$BINVER $EPOCHSECONDS" >$ARTISAN_CACHE_DIR/latest.stamp
+
+    typeset -ga COMPADDED MESSAGES
+    typeset -g FILES_CALLED=0 DEFAULT_CALLED=0 PREV_PHP_CALLED=0
+
+    compadd() {
+      while (( $# )); do
+        case $1 in
+          --) shift; COMPADDED+=("$@"); return 0 ;;
+          -d) shift 2 ;;
+          *) shift ;;
+        esac
+      done
+      return 0
+    }
+    _describe() {
+      local -a entries
+      entries=("${(@P)2}")
+      local e n
+      for e in "${entries[@]}"; do
+        n=${e//\\:/$'\0'}
+        n=${n%%:*}
+        COMPADDED+=("${n//$'\0'/:}")
+      done
+    }
+    _message() { MESSAGES+=("$*") }
+    _files()   { FILES_CALLED=1 }
+    _default() { DEFAULT_CALLED=1 }
+    compset()  { return 0 }
+    compdef()  { return 0 }
+    _prev_php() { PREV_PHP_CALLED=1 }
+    typeset -gA _comps
+    _comps[php]=_prev_php
+
+    cd $WORK
+    source $PLUGIN
+    _artisan_fzf_available() { return 1 }
+
+    cd $PROJ
+
+    "$BIN" complete --cwd $PROJ --current 2 -- artisan "" | grep -q '^app:sync' ||
+      { print -u2 "cold tab lacks the source-defined command"; exit 1 }
+    "$BIN" refresh --cwd $PROJ --current 2 -- artisan ""
+
+    typeset -g fail=0
+    reset_recording() { COMPADDED=(); MESSAGES=(); FILES_CALLED=0; DEFAULT_CALLED=0; PREV_PHP_CALLED=0 }
+    assert_contains() {
+      local name=$1 needle=$2
+      if (( ${COMPADDED[(Ie)$needle]} )); then
+        print "ok - $name"
+      else
+        print "FAIL - $name: wanted '$needle' in: ${COMPADDED[*]:-<empty>}"
+        fail=1
+      fi
+    }
+    assert_flag() {
+      local name=$1 actual=$2
+      if [[ $actual == 1 ]]; then
+        print "ok - $name"
+      else
+        print "FAIL - $name"
+        fail=1
+      fi
+    }
+
+    typeset -ga words
+    typeset -g CURRENT service
+
+    reset_recording
+    words=(artisan "") CURRENT=2
+    _artisan || true
+    assert_contains "command list offers app:sync" "app:sync"
+    assert_contains "command list offers migrate" "migrate"
+
+    reset_recording
+    words=(artisan app:sync "") CURRENT=3
+    _artisan || true
+    assert_contains "positional value extracted from source" "github"
+    assert_contains "option listed" "--mode="
+
+    reset_recording
+    words=(artisan app:sync --mode=) CURRENT=3
+    _artisan || true
+    assert_contains "inline option value" "--mode=fast"
+
+    reset_recording
+    words=(artisan app:sync --path=) CURRENT=3
+    _artisan || true
+    assert_flag "FILES directive falls back to _files" $FILES_CALLED
+
+    reset_recording
+    words=(artisan -) CURRENT=2
+    _artisan || true
+    assert_contains "global option offered before the command" "-vvv"
+
+    reset_recording
+    words=(artisan --env testing "") CURRENT=4
+    _artisan || true
+    assert_contains "command list after leading global options" "app:sync"
+
+    reset_recording
+    words=(php artisan -n app:sync "") CURRENT=5 service=php
+    _artisan_php_wrapper || true
+    assert_contains "args after a leading global option" "github"
+
+    reset_recording
+    words=(php artisan app:sync "") CURRENT=4 service=php
+    _artisan_php_wrapper || true
+    assert_contains "php wrapper delegates to artisan" "github"
+
+    reset_recording
+    words=(php script.php) CURRENT=2 service=php
+    _artisan_php_wrapper || true
+    assert_flag "non-artisan php falls back to previous completer" $PREV_PHP_CALLED
+
+    if (( fail )); then
+      print -u2 "zsh shim tests FAILED"
+      exit 1
+    fi
+    print "zsh shim tests passed"
+
+[doc("Static command definitions must equal `php artisan list` of a real Laravel app")]
+parity app:
+    ARTISAN_PARITY_APP={{quote(absolute_path(app))}} go test -count=1 -run Parity -v ./internal/discover
+
+[doc("Complete against a real Laravel app, cold from sources and warm from php")]
+smoke app: build
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bin={{quote(absolute_path(bin))}}
+    app={{quote(absolute_path(app))}}
+    ARTISAN_CACHE_DIR=$(mktemp -d)
+    export ARTISAN_CACHE_DIR
+    trap 'rm -rf "$ARTISAN_CACHE_DIR"' EXIT
+    complete() {
+      "$bin" complete --cwd "$app" --current "$@"
+    }
+    fail() {
+      printf 'missing %s (%s) in:\n%s\n' "$1" "$2" "$3" >&2
+      exit 1
+    }
+    line() {
+      local what=$1 prefix=$2 out=$3 l
+      while IFS= read -r l; do
+        [[ $l == "$prefix"* ]] && return 0
+      done <<<"$out"
+      fail "$what" "$prefix" "$out"
+    }
+    has() {
+      [[ $3 == *"$2"* ]] || fail "$1" "$2" "$3"
+    }
+    check() {
+      local cmds
+      cmds=$(complete 2 -- artisan "")
+      for c in migrate make:model route:list config:show; do
+        line "command" "$c"$'\t' "$cmds"
+      done
+      line "make:model options" $'--migration\t' "$(complete 3 -- artisan make:model "")"
+      has "User model" "--model=User" "$(complete 3 -- artisan make:controller --model=)"
+      has "migration file" "--path=database/migrations/" "$(complete 3 -- artisan migrate --path=)"
+      line "cache store" $'redis\t' "$(complete 3 -- artisan cache:clear "")"
+      line "config key" $'app.name\t' "$(complete 3 -- artisan config:show "")"
+      has "package provider" '--provider=Laravel\Tinker\TinkerServiceProvider' "$(complete 3 -- artisan vendor:publish --provider=)"
+      line "framework config" $'broadcasting\t' "$(complete 3 -- artisan config:publish "")"
+      line "global option" $'-vvv\t' "$(complete 3 -- artisan migrate -)"
+      has "help format" "--format=json" "$(complete 3 -- artisan help --format=)"
+      line "command after a global option" $'migrate\t' "$(complete 4 -- artisan --env testing "")"
+      line "describe" "make:model - " "$("$bin" describe --cwd "$app" -- make:model)"
+    }
+    echo "cold, from sources"
+    check
+    "$bin" refresh --cwd "$app" --current 2 -- artisan ""
+    report=$("$bin" doctor --cwd "$app")
+    echo "$report"
+    has "php refresh" "from php" "$report"
+    echo "warm, from php"
+    check
+    echo "laravel smoke ok"
+
+[doc("Build every release asset with its checksum into dist/, named by the targets the shims download")]
+dist:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rm -rf {{dist}}
+    mkdir -p {{dist}}/bin {{dist}}/sum
+    while read -r goos goarch target; do
+      asset="artisan-comp-$target"
+      GOOS=$goos GOARCH=$goarch CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o "{{dist}}/bin/$asset" ./cmd/artisan-comp
+      (cd {{dist}}/bin && sha256sum "$asset" > "../sum/$asset.sha256")
+    done <<'TARGETS'
+    linux amd64 x86_64-unknown-linux-musl
+    linux arm64 aarch64-unknown-linux-musl
+    darwin amd64 x86_64-apple-darwin
+    darwin arm64 aarch64-apple-darwin
+    TARGETS
+    test "$({{dist}}/bin/artisan-comp-x86_64-unknown-linux-musl version)" = "$(<VERSION)"
+
+[doc("Fail unless the tag names the version in VERSION")]
+verify-tag tag:
+    test {{quote(tag)}} = "v$(<VERSION)"
+
+[doc("Run fmt-check before every commit")]
 install-hooks:
-    git config core.hooksPath .githooks
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if git config --local core.hooksPath >/dev/null; then
+      git config --local --unset core.hooksPath
+    fi
+    hook="$(git rev-parse --git-path hooks)/pre-commit"
+    printf '#!/bin/sh\nexec just fmt-check\n' > "$hook"
+    chmod +x "$hook"
 
+[doc("Remove build outputs")]
 clean:
-    rm -rf bin
+    rm -rf bin {{dist}}
 
+[doc("Show the version each release recipe would publish")]
 release-preview:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -72,6 +366,9 @@ _release bump:
     git push origin HEAD
     git push origin "v${next}"
 
+[doc("Tag and push the next patch release")]
 release-patch: (_release "patch")
+[doc("Tag and push the next minor release")]
 release-minor: (_release "minor")
+[doc("Tag and push the next major release")]
 release-major: (_release "major")

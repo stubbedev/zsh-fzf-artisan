@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-
-command -v golangci-lint >/dev/null 2>&1 || exit 0
-
-if ! golangci-lint fmt --diff >/dev/null; then
-    echo "pre-commit: Go sources are not formatted (run 'just fmt')." >&2
-    exit 1
-fi
