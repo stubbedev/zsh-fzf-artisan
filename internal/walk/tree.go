@@ -1,7 +1,10 @@
 package walk
 
 import (
+	"cmp"
 	"os"
+	"path/filepath"
+	"slices"
 	"sync"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
@@ -20,6 +23,26 @@ type treeEntry struct {
 }
 
 func (w *Walker) Tree(dir string) *Tree {
+	return memoize(&w.mu, w.trees, dir, func() *Tree { return w.tree(dir) })
+}
+
+func (w *Walker) Stamp(path string) cache.Stamp {
+	dir := filepath.Dir(path)
+	w.mu.Lock()
+	_, treed := w.trees[dir]
+	w.mu.Unlock()
+	if !treed {
+		return cache.StampOf(path)
+	}
+	entries := w.Tree(dir).entries
+	i, found := slices.BinarySearchFunc(entries, filepath.Base(path), func(e treeEntry, name string) int { return cmp.Compare(e.name, name) })
+	if !found || entries[i].dir != nil {
+		return cache.StampOf(path)
+	}
+	return entries[i].stamp
+}
+
+func (w *Walker) tree(dir string) *Tree {
 	l := w.list(dir)
 	if !l.found {
 		return &Tree{}

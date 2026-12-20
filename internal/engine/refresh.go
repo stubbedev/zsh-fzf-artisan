@@ -134,7 +134,7 @@ func (s *session) refresh(req complete.Request) (bool, error) {
 		defer s.finishRuntime(want, collected)
 	}
 	valuesMemo := s.openMemo(cache.SuffixValuesMemo, now, s.autoloadContext())
-	valuesStale := defsStale || !s.snap.HasValues() || !valuesMemo.Fresh(cache.StampOf)
+	valuesStale := defsStale || !s.snap.HasValues() || !valuesMemo.Fresh(s.walker().Stamp)
 	if valuesStale {
 		if err := s.values(valuesMemo); err != nil {
 			return false, err

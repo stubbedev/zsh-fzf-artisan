@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,8 @@ const (
 	errMemoUnused  = "a walk over an unchanged tree re-read directories, want every listing from the memo"
 	errUnsettled   = "a listing read while its directory was still settling was memoized"
 	errAgeFixtures = "aging %s: %w"
+	errResnapshot  = "after %v: a second Tree of the same walk differs from the first\nfirst\n%v\nsecond\n%v"
+	errRestamped   = "after %v: Stamp(%s) = %+v, want the stamp of the walk's tree %+v"
 )
 
 func copyTree(t *testing.T, mtime time.Time) string {
@@ -177,5 +180,24 @@ func TestUnsettledListingsAreNotMemoized(t *testing.T) {
 	m.walk(t, root)
 	if _, changed := m.walk(t, root); !changed {
 		t.Error(errUnsettled)
+	}
+}
+
+func TestTreeIsTakenOncePerWalk(t *testing.T) {
+	t.Parallel()
+
+	root := copyTree(t, time.Now().Add(-time.Hour))
+	w := walk.New(&cache.Memo{})
+	first := w.Tree(root).Files()
+	for _, c := range casefile.Fixed(t, changeCases, changeFields) {
+		change(t, root, c)
+		if second := w.Tree(root).Files(); !slices.Equal(second, first) {
+			t.Fatalf(errResnapshot, c, first, second)
+		}
+		for _, f := range first {
+			if got := w.Stamp(f.Path); got != f.Stamp {
+				t.Fatalf(errRestamped, c, f.Path, got, f.Stamp)
+			}
+		}
 	}
 }

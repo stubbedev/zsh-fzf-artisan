@@ -34,9 +34,21 @@ type listing struct {
 	found   bool
 }
 
-type pending struct {
+type pending[T any] struct {
 	once sync.Once
-	l    listing
+	v    T
+}
+
+func memoize[T any](mu *sync.Mutex, done map[string]*pending[T], key string, build func() T) T {
+	mu.Lock()
+	p, ok := done[key]
+	if !ok {
+		p = &pending[T]{}
+		done[key] = p
+	}
+	mu.Unlock()
+	p.once.Do(func() { p.v = build() })
+	return p.v
 }
 
 type hit struct {
@@ -53,7 +65,8 @@ type readListing struct {
 type Walker struct {
 	mu     sync.Mutex
 	memo   *cache.Memo
-	listed map[string]*pending
+	listed map[string]*pending[listing]
+	trees  map[string]*pending[*Tree]
 	hits   []hit
 	reads  []readListing
 	errs   []error
@@ -61,21 +74,13 @@ type Walker struct {
 }
 
 func New(memo *cache.Memo) *Walker {
-	return &Walker{memo: memo, listed: map[string]*pending{}, slots: make(chan struct{}, runtime.GOMAXPROCS(0))}
+	return &Walker{memo: memo, listed: map[string]*pending[listing]{}, trees: map[string]*pending[*Tree]{}, slots: make(chan struct{}, runtime.GOMAXPROCS(0))}
 }
 
 func (w *Walker) List(dir string) []Entry { return w.list(dir).entries }
 
 func (w *Walker) list(dir string) listing {
-	w.mu.Lock()
-	p, ok := w.listed[dir]
-	if !ok {
-		p = &pending{}
-		w.listed[dir] = p
-	}
-	w.mu.Unlock()
-	p.once.Do(func() { p.l = w.read(dir) })
-	return p.l
+	return memoize(&w.mu, w.listed, dir, func() listing { return w.read(dir) })
 }
 
 func (w *Walker) read(dir string) listing {
