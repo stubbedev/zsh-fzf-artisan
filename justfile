@@ -176,7 +176,7 @@ test-zsh: build
     PLUGIN={{quote(justfile_directory() / "artisan.plugin.zsh")}}
     [[ -x $BIN ]] || { print -u2 "binary not executable: $BIN"; exit 1 }
 
-    WORK=$(mktemp -d)
+    WORK=${$(mktemp -d):A}
     trap 'rm -rf "$WORK"' EXIT
 
     PROJ={{quote(shim_fixture / "project")}}
