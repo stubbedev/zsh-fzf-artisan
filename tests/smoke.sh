@@ -34,6 +34,9 @@ check() {
   expect "config key" "^app.name	" "$(complete 3 -- artisan config:show "")"
   expect "package provider" "--provider=Laravel.Tinker.TinkerServiceProvider" "$(complete 3 -- artisan vendor:publish --provider=)"
   expect "framework config" "^broadcasting	" "$(complete 3 -- artisan config:publish "")"
+  expect "global option" "^-vvv	" "$(complete 3 -- artisan migrate -)"
+  expect "help format" "--format=json" "$(complete 3 -- artisan help --format=)"
+  expect "command after a global option" "^migrate	" "$(complete 4 -- artisan --env testing "")"
   expect "describe" "^make:model - " "$("$bin" describe --cwd "$app" -- make:model)"
 }
 

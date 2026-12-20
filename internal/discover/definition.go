@@ -1,7 +1,6 @@
 package discover
 
 import (
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,8 +45,6 @@ const (
 	optNegatable     = 16
 	optHidden        = 64
 
-	negationPrefix = "no-"
-	negationText   = `Negate the "--%s" option`
 	aliasSeparator = "|"
 	trueText       = "true"
 
@@ -164,7 +161,7 @@ func (d *definition) invokable(f *phpsrc.File, m ast.Method) {
 		case typ == token.TextBool:
 			d.addedOpts = append(d.addedOpts, o)
 			if b, known := boolValue(f, p.Default()); !known || b {
-				d.addedOpts = append(d.addedOpts, console.Option{Name: negationPrefix + name, Description: fmt.Sprintf(negationText, name)})
+				d.addedOpts = append(d.addedOpts, console.Negation(name))
 			}
 			continue
 		case typ == token.TextArray || variadic:
@@ -327,7 +324,7 @@ func optionFrom(p params) ([]console.Option, bool) {
 	}
 	out := []console.Option{o}
 	if m&optNegatable != 0 {
-		out = append(out, console.Option{Name: negationPrefix + name, Description: fmt.Sprintf(negationText, name)})
+		out = append(out, console.Negation(name))
 	}
 	return out, true
 }

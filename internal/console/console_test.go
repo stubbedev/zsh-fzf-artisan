@@ -3,6 +3,7 @@ package console_test
 import (
 	"os"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
@@ -115,5 +116,29 @@ func TestParseSignature(t *testing.T) {
 				t.Errorf("ParseSignature(%q):\n%+v\nwant:\n%+v", tc.signature, got, tc.want)
 			}
 		})
+	}
+}
+
+func TestWithGlobals(t *testing.T) {
+	t.Parallel()
+
+	own := []console.Option{
+		{Name: "key", AcceptValue: true},
+		{Name: "env", Description: "The environment to be encrypted", AcceptValue: true},
+		{Name: "force"},
+	}
+	got := console.WithGlobals(own)
+	if len(got) != len(own)+len(console.GlobalOptions)-1 {
+		t.Fatalf("WithGlobals kept %d options, want %d", len(got), len(own)+len(console.GlobalOptions)-1)
+	}
+	env := console.GlobalOptions[slices.IndexFunc(console.GlobalOptions, func(o console.Option) bool { return o.Name == "env" })]
+	if !reflect.DeepEqual(got[1], env) {
+		t.Errorf("a command's own --env = %+v, want the application's %+v in place", got[1], env)
+	}
+	if got[0].Name != "key" || got[2].Name != "force" || got[3].Name != console.GlobalOptions[0].Name {
+		t.Errorf("order = %v, want own options first, then the remaining globals", got)
+	}
+	if own[1].Description != "The environment to be encrypted" {
+		t.Errorf("WithGlobals modified its argument")
 	}
 }

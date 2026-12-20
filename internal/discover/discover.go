@@ -34,8 +34,6 @@ const (
 	commandsDir    = "Commands"
 	commandDir     = "Command"
 	maxLineage     = 8
-	envOption      = "env"
-	envDescription = "The environment the command should run under"
 
 	errRead          = "reading %s: %w"
 	registerCommands = "commands"
@@ -261,7 +259,7 @@ func containsAny(data []byte, needles [][]byte) bool {
 }
 
 func (d *discoverer) add(cmd console.Command, sources []extract.Source) {
-	cmd.Options = append(cmd.Options, console.Option{Name: envOption, AcceptValue: true, Description: envDescription})
+	cmd.Options = console.WithGlobals(cmd.Options)
 	d.seen[cmd.Name] = true
 	d.result.Commands = append(d.result.Commands, cmd)
 	d.result.Sources[cmd.Name] = sources

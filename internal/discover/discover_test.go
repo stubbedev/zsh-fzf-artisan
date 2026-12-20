@@ -13,8 +13,6 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
-var env = console.Option{Name: "env", AcceptValue: true, Description: "The environment the command should run under"}
-
 func TestDiscover(t *testing.T) {
 	t.Parallel()
 
@@ -48,7 +46,6 @@ func TestDiscover(t *testing.T) {
 			Options: []console.Option{
 				{Name: "color", Shortcuts: []string{"c"}, Description: "Colour output"},
 				{Name: "no-color", Description: `Negate the "--color" option`},
-				env,
 			},
 		},
 		{
@@ -64,17 +61,16 @@ func TestDiscover(t *testing.T) {
 				{Name: "no-color", Description: `Negate the "--color" option`},
 				{Name: "repeat", Description: "Times", Default: "1", AcceptValue: true, ValueRequired: true},
 				{Name: "only", AcceptValue: true, ValueRequired: true, Multiple: true},
-				env,
 			},
 		},
-		{Name: "acme:sweep", Options: []console.Option{env}},
+		{Name: "acme:sweep", Options: nil},
 		{
 			Name: "billing:charge", Description: "Charge customers",
 			Arguments: []console.Argument{{Name: "tier", Required: true, Description: "The tier"}},
-			Options:   []console.Option{{Name: "dry-run"}, env},
+			Options:   []console.Option{{Name: "dry-run"}},
 		},
-		{Name: "billing:invoice", Options: []console.Option{env}},
-		{Name: "jobs:registered", Options: []console.Option{env}},
+		{Name: "billing:invoice", Options: nil},
+		{Name: "jobs:registered", Options: nil},
 		{
 			Name: "legacy:run", Description: "Run the legacy thing", Hidden: true,
 			Arguments: []console.Argument{{Name: "name", Required: true, Description: "The name"}},
@@ -82,14 +78,16 @@ func TestDiscover(t *testing.T) {
 				{Name: "queue", Shortcuts: []string{"Q"}, Description: "Queues", AcceptValue: true, Multiple: true},
 				{Name: "force", Description: "Force it"},
 				{Name: "limit", Shortcuts: []string{"l"}, Description: "Limit", Default: "10", AcceptValue: true, ValueRequired: true},
-				env,
 			},
 		},
 		{
 			Name: "mail:send", Description: "Send a marketing email",
 			Arguments: []console.Argument{{Name: "user", Required: true}},
-			Options:   []console.Option{{Name: "queue", AcceptValue: true}, env},
+			Options:   []console.Option{{Name: "queue", AcceptValue: true}},
 		},
+	}
+	for i := range want {
+		want[i].Options = console.WithGlobals(want[i].Options)
 	}
 	if !reflect.DeepEqual(got.Commands, want) {
 		t.Errorf("commands:\n%+v\nwant:\n%+v", got.Commands, want)

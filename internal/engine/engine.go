@@ -33,9 +33,8 @@ const (
 	ListTimeout     = 60 * time.Second
 	NativeTimeout   = 20 * time.Second
 
-	errNoCommand = "no command word to complete arguments for"
-	errLoad      = "reading snapshot %s: %w"
-	errSources   = "reading %s: %w"
+	errLoad    = "reading snapshot %s: %w"
+	errSources = "reading %s: %w"
 )
 
 type Spawner func(args []string) error
@@ -177,16 +176,16 @@ func (s *session) complete(req complete.Request) ([]byte, error) {
 			s.warn(s.saveIfAbsent())
 		}
 	}()
-	if req.Current <= 2 {
+	line := req.Line()
+	if line.AtCommand() {
 		return s.snap.Commands, nil
 	}
-	name := req.Command()
-	if name == "" {
-		return nil, errors.New(errNoCommand)
+	if line.Command == "" {
+		return complete.Args(line, &complete.Application, &valueSource{s: s, req: req}), nil
 	}
-	cmd, found := console.Lookup(s.snap.Defs, name)
+	cmd, found := console.Lookup(s.snap.Defs, line.Command)
 	if !found {
-		return complete.Namespace(s.snap.Commands, name), nil
+		return complete.Namespace(s.snap.Commands, line.Command), nil
 	}
 	vs := &valueSource{s: s, command: cmd.Name, req: req}
 	if !s.snap.HasValues() {
@@ -196,7 +195,7 @@ func (s *session) complete(req complete.Request) ([]byte, error) {
 		}
 		vs.values = values
 	}
-	return complete.Args(req, &cmd, vs), nil
+	return complete.Args(line, &cmd, vs), nil
 }
 
 func (s *session) commandValues(command string) ([]byte, error) {
@@ -262,8 +261,6 @@ func (v *valueSource) Static(ref console.Ref) []string {
 }
 
 const (
-	commandHelp     = "help"
-	commandList     = "list"
 	argCommandName  = "command_name"
 	argNamespace    = "namespace"
 	globalNamespace = "_global"
@@ -274,9 +271,9 @@ func (v *valueSource) commandNames(ref console.Ref) ([]string, bool) {
 		return nil, false
 	}
 	switch {
-	case ref.Name == argCommandName && (v.command == commandHelp || v.command == commandList):
+	case ref.Name == argCommandName && (v.command == console.HelpCommand || v.command == console.ListCommand):
 		return complete.Names(v.s.snap.Commands), true
-	case ref.Name == argNamespace && v.command == commandList:
+	case ref.Name == argNamespace && v.command == console.ListCommand:
 		return append([]string{globalNamespace}, complete.Namespaces(v.s.snap.Commands)...), true
 	}
 	return nil, false

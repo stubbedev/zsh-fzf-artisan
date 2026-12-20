@@ -20,12 +20,6 @@ const (
 	internalPrefix = "_"
 )
 
-var globalOptions = []string{"help", "silent", "quiet", "verbose", "version", "ansi", "no-ansi", "no-interaction", "env"}
-
-func withoutGlobals(options []console.Option) []console.Option {
-	return slices.DeleteFunc(slices.Clone(options), func(o console.Option) bool { return slices.Contains(globalOptions, o.Name) })
-}
-
 func TestParityWithArtisanList(t *testing.T) {
 	t.Parallel()
 
@@ -82,8 +76,8 @@ func TestParityWithArtisanList(t *testing.T) {
 		if !reflect.DeepEqual(g.Arguments, w.Arguments) {
 			t.Errorf("%s arguments:\n%+v\nphp says:\n%+v", w.Name, g.Arguments, w.Arguments)
 		}
-		if gopts, wopts := withoutGlobals(g.Options), withoutGlobals(w.Options); !reflect.DeepEqual(gopts, wopts) {
-			t.Errorf("%s options:\n%+v\nphp says:\n%+v", w.Name, gopts, wopts)
+		if !reflect.DeepEqual(g.Options, w.Options) {
+			t.Errorf("%s options:\n%+v\nphp says:\n%+v", w.Name, g.Options, w.Options)
 		}
 	}
 	for name := range got {

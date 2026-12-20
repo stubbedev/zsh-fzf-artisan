@@ -29,6 +29,7 @@ Without fzf the same candidates come through native zsh completion, filtered by 
 
 - Type `artisan` instead of `php artisan`, from any subdirectory of your project
 - Press `Tab` to complete commands, arguments, and options of every command: your app's, Laravel's own, and those of installed packages
+- Completes the options every command shares (`--help`/`-h`, `-q`, `-v`/`-vv`/`-vvv`, `--env`, `--ansi`/`--no-ansi`, `-n`, `--silent`, `-V`), also before the command name: `artisan --env=testing mi<Tab>` still completes `migrate`
 - Works without php on the host (Sail, Docker): command definitions are read from the PHP sources of the app, the framework and its packages; when php is there, `artisan list` refreshes them in the background
 - Completes **argument and option values** by parsing the PHP source of the command, its parent classes and the files they use. Candidates come from:
   - values the code compares an argument or option against: `===`, `==`, `!==`, `in_array`, `array_search`, `match`, `switch`, string and integer literals alike, also inside the methods the value is passed to: the command's own and inherited methods, and those of the services and actions it calls (`app(SyncAction::class)->handle($source)`, `(new Importer)->run($type)`, `$this->gateway->connect($driver)` on a typed property or promoted constructor parameter, a typed `handle(Mailer $mailer)` parameter, `Importer::format($type)`)
@@ -47,7 +48,7 @@ Without fzf the same candidates come through native zsh completion, filtered by 
   - migration file paths (`migrate --path=`), table names from `Schema::create()` (`db:table`, `make:migration --table=`)
   - route names (`route:list --name=`) and URIs (`route:list --path=`), queue names from config/queue.php (`--queue=`, `queue:monitor`)
   - HTTP methods (`route:list --method=`), environments (`--env=`)
-  - command names for `help`, namespaces for `list`, and the shells Symfony ships scripts for (`completion`)
+  - command names for `help`, namespaces for `list`, the formats Symfony can describe them in (`help --format=`, `list --format=`), and the shells Symfony ships scripts for (`completion`)
 - Path-shaped options with no known values (`--path=`, `--file=`) fall back to zsh file completion instead of a dead tab
 - Repeatable options (`migrate --path=`) allow fzf multi-select — pick several with `Tab`, accept with `Enter`
 - Optional: bridges to Laravel's own `_complete` for runtime-only values (publish tags, option `suggestedValues`) when you opt in — see `ARTISAN_COMP_NATIVE` below

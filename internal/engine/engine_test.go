@@ -105,8 +105,8 @@ func TestColdTabServesStaticDefinitionsWithoutPHP(t *testing.T) {
 		t.Errorf("commands = %q, want %q", got, want)
 	}
 	got := h.complete(t, 3, "artisan", "app:sync", "")
-	if want := "Artisan Args\ngithub\t<source> value\ngitlab\t<source> value\n--store=\t [optional value]\n"; got != want {
-		t.Errorf("args = %q, want %q", got, want)
+	if want := "Artisan Args\ngithub\t<source> value\ngitlab\t<source> value\n--store=\t [optional value]\n--help\t"; !strings.HasPrefix(got, want) {
+		t.Errorf("args = %q, want prefix %q", got, want)
 	}
 	if got := h.complete(t, 3, "artisan", "app:sync", "--store="); !strings.Contains(got, "--store=redis") {
 		t.Errorf("catalog values missing: %q", got)

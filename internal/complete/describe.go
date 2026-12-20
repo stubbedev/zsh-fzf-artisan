@@ -105,7 +105,7 @@ func Describe(cmd *console.Command) []byte {
 func visibleOptions(cmd *console.Command) []console.Option {
 	var out []console.Option
 	for _, o := range withPassthrough(cmd) {
-		if !isGlobal(o.Name) {
+		if !console.IsGlobal(o.Name) {
 			out = append(out, o)
 		}
 	}

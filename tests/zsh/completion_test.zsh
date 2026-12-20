@@ -169,13 +169,29 @@ words=(artisan app:sync --path=) CURRENT=3
 _artisan || true
 assert_flag "FILES directive falls back to _files" $FILES_CALLED
 
-# 5. php wrapper shifts words and completes artisan
+# 5. application options before the command, then the command after them
+reset_recording
+words=(artisan -) CURRENT=2
+_artisan || true
+assert_contains "global option offered before the command" "-vvv"
+
+reset_recording
+words=(artisan --env testing "") CURRENT=4
+_artisan || true
+assert_contains "command list after leading global options" "app:sync"
+
+reset_recording
+words=(php artisan -n app:sync "") CURRENT=5 service=php
+_artisan_php_wrapper || true
+assert_contains "args after a leading global option" "github"
+
+# 6. php wrapper shifts words and completes artisan
 reset_recording
 words=(php artisan app:sync "") CURRENT=4 service=php
 _artisan_php_wrapper || true
 assert_contains "php wrapper delegates to artisan" "github"
 
-# 6. non-artisan php delegates to the displaced completer
+# 7. non-artisan php delegates to the displaced completer
 reset_recording
 words=(php script.php) CURRENT=2 service=php
 _artisan_php_wrapper || true

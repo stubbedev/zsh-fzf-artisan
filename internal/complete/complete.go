@@ -33,8 +33,6 @@ const (
 	argValueClose  = "> value"
 )
 
-var globalOptions = []string{"help", "quiet", "verbose", "version", "ansi", "no-ansi", "no-interaction", "env", "silent"}
-
 var pathSegments = []string{"path", "paths", "file", "files", "dir", "directory"}
 
 var testPassthrough = []console.Option{
@@ -49,18 +47,83 @@ type Request struct {
 	Current int
 }
 
-func (r Request) Command() string {
-	if len(r.Words) < 2 {
-		return ""
-	}
-	return r.Words[1]
+type Line struct {
+	Command  string
+	Prior    []string
+	Previous string
+	Current  string
 }
 
-func (r Request) word(i int) (string, bool) {
-	if i < 0 || i >= len(r.Words) {
-		return "", false
+var (
+	Application      = console.Command{Options: console.GlobalOptions}
+	applicationFlags = valueFlags(&Application)
+)
+
+func (r Request) Line() Line {
+	end := min(max(r.Current-1, 1), len(r.Words))
+	var l Line
+	if r.Current-1 < len(r.Words) && r.Current > 1 {
+		l.Current = r.Words[r.Current-1]
 	}
-	return r.Words[i], true
+	command := -1
+	for i := 1; i < end; i++ {
+		w := r.Words[i]
+		switch {
+		case w == console.EndOfOptions:
+			l.Prior = append(l.Prior, w)
+			if i+1 < end {
+				command = i + 1
+			}
+		case strings.HasPrefix(w, console.ShortcutPrefix):
+			l.Prior = append(l.Prior, w)
+			if applicationFlags.has(w) && i+1 < end && !strings.HasPrefix(r.Words[i+1], console.ShortcutPrefix) {
+				i++
+				l.Prior = append(l.Prior, r.Words[i])
+			}
+			continue
+		default:
+			command = i
+		}
+		break
+	}
+	if command < 0 {
+		if n := len(l.Prior); n > 0 {
+			l.Previous = l.Prior[n-1]
+		}
+		return l
+	}
+	l.Command = r.Words[command]
+	l.Prior = append(l.Prior, r.Words[command+1:end]...)
+	if command+1 < end {
+		l.Previous = r.Words[end-1]
+	}
+	return l
+}
+
+func (l Line) AtCommand() bool {
+	return l.Command == "" && !strings.HasPrefix(l.Current, console.ShortcutPrefix) && !applicationFlags.has(l.Previous)
+}
+
+type flagOptions map[string]*console.Option
+
+func (f flagOptions) has(flag string) bool {
+	_, ok := f[flag]
+	return ok
+}
+
+func valueFlags(cmd *console.Command) flagOptions {
+	options := withPassthrough(cmd)
+	out := flagOptions{}
+	for i := range options {
+		o := &options[i]
+		if !o.AcceptValue {
+			continue
+		}
+		for _, flag := range o.Flags() {
+			out[flag] = o
+		}
+	}
+	return out
 }
 
 type Values interface {
@@ -125,8 +188,6 @@ func Namespace(listing []byte, namespace string) []byte {
 	}
 	return b.Bytes()
 }
-
-func isGlobal(name string) bool { return slices.Contains(globalOptions, name) }
 
 func PathLike(key string) bool {
 	for _, segment := range strings.FieldsFunc(key, func(r rune) bool { return r == '-' || r == '_' }) {
@@ -229,22 +290,12 @@ func (l *line) item(parts ...string) {
 	l.b.WriteByte(newline)
 }
 
-func Args(req Request, cmd *console.Command, values Values) []byte {
+func Args(l Line, cmd *console.Command, values Values) []byte {
 	options := withPassthrough(cmd)
-	valueOptions := map[string]*console.Option{}
-	for i := range options {
-		o := &options[i]
-		if !o.AcceptValue {
-			continue
-		}
-		for _, flag := range o.Flags() {
-			valueOptions[flag] = o
-		}
-	}
-	end := min(max(req.Current-1, 2), len(req.Words))
-	prior := req.Words[min(2, end):end]
-	filled, positionalOnly := ScanPriorWords(prior, func(w string) bool { _, ok := valueOptions[w]; return ok })
-	current, hasCurrent := req.word(req.Current - 1)
+	byFlag := valueFlags(cmd)
+	filled, positionalOnly := ScanPriorWords(l.Prior, byFlag.has)
+	current := l.Current
+	optionish := strings.HasPrefix(current, console.ShortcutPrefix)
 
 	optionValues := func(o *console.Option) []string {
 		if v := values.Static(console.Ref{Kind: console.KindOption, Name: o.Name}); len(v) > 0 {
@@ -255,41 +306,38 @@ func Args(req Request, cmd *console.Command, values Values) []byte {
 
 	var out line
 	if !positionalOnly {
-		if hasCurrent && strings.HasPrefix(current, console.ShortcutPrefix) {
-			if flag, _, ok := strings.Cut(current, console.ValueSeparator); ok {
-				if o, ok := valueOptions[flag]; ok {
-					if vals := optionValues(o); len(vals) > 0 {
-						out.title(o.Multiple, titlePrefix+flag)
-						out.reserve(vals, 2*len(flag)+len(valueFor)+len(o.Name)+3)
-						for _, v := range vals {
-							out.item(flag, console.ValueSeparator, v, valueFor+o.Name)
-						}
-						return out.b.Bytes()
+		if flag, _, ok := strings.Cut(current, console.ValueSeparator); ok && optionish {
+			if o, ok := byFlag[flag]; ok {
+				vals := optionValues(o)
+				switch {
+				case len(vals) > 0:
+					out.title(o.Multiple, titlePrefix+flag)
+					out.reserve(vals, 2*len(flag)+len(valueFor)+len(o.Name)+3)
+					for _, v := range vals {
+						out.item(flag, console.ValueSeparator, v, valueFor+o.Name)
 					}
-					if PathLike(o.Name) {
-						out.title(false, titlePrefix+flag)
-						out.item(FilesDirective)
-						return out.b.Bytes()
-					}
+				case PathLike(o.Name):
+					out.title(false, titlePrefix+flag)
+					out.item(FilesDirective)
+				default:
+					out.title(false, titlePrefix+flag)
 				}
+				return out.b.Bytes()
 			}
 		}
-		if previous, ok := req.word(req.Current - 2); ok && (!hasCurrent || !strings.HasPrefix(current, console.ShortcutPrefix)) {
-			if o, ok := valueOptions[previous]; ok {
-				if vals := optionValues(o); len(vals) > 0 {
-					out.title(false, titlePrefix+o.Flag())
-					out.reserve(vals, len(valueFor)+len(o.Name)+2)
-					for _, v := range vals {
-						out.item(v, valueFor+o.Name)
-					}
-					return out.b.Bytes()
+		if o, ok := byFlag[l.Previous]; ok && !optionish {
+			vals := optionValues(o)
+			out.title(false, titlePrefix+o.Flag())
+			switch {
+			case len(vals) > 0:
+				out.reserve(vals, len(valueFor)+len(o.Name)+2)
+				for _, v := range vals {
+					out.item(v, valueFor+o.Name)
 				}
-				if PathLike(o.Name) {
-					out.title(false, titlePrefix+o.Flag())
-					out.item(FilesDirective)
-					return out.b.Bytes()
-				}
+			case PathLike(o.Name):
+				out.item(FilesDirective)
 			}
+			return out.b.Bytes()
 		}
 	}
 
@@ -316,7 +364,7 @@ func Args(req Request, cmd *console.Command, values Values) []byte {
 			out.item(v, argValueOpen+a.Name+argValueClose)
 		}
 	}
-	if !emitted && firstEmpty != "" && (!hasCurrent || !strings.HasPrefix(current, console.ShortcutPrefix)) {
+	if !emitted && firstEmpty != "" && !optionish {
 		for _, v := range values.Native(nativeArgumentPrefix + firstEmpty) {
 			out.item(v, argValueOpen+firstEmpty+argValueClose)
 		}
@@ -326,11 +374,8 @@ func Args(req Request, cmd *console.Command, values Values) []byte {
 	}
 	for i := range options {
 		o := &options[i]
-		if isGlobal(o.Name) {
-			continue
-		}
 		flags := o.Flags()
-		if !o.Multiple && OptionUsed(prior, flags) {
+		if !o.Multiple && OptionUsed(l.Prior, flags) {
 			continue
 		}
 		eq := ""
