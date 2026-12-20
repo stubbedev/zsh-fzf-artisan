@@ -74,6 +74,20 @@ function artisan --description 'Laravel artisan from anywhere in the project'
         echo "artisan: artisan not found. Are you in a Laravel directory?" >&2
         return 1
     end
+    set -l bin (__artisan_bin)
+    if test -n "$bin"
+        set -l run ($bin argv --cwd $PWD 2>/dev/null | string split0)
+        set -l st $pipestatus[1]
+        switch $st
+            case 0
+                /bin/sh -c 'cd -- "$1" && shift && exec "$@"' artisan $run $argv
+                return $status
+            case 2
+            case '*'
+                $bin argv --cwd $PWD >/dev/null
+                return $st
+        end
+    end
     set -l php $_ARTISAN_PHP_BIN
     test -n "$php"; or set php php
     $php $artisan_path $argv

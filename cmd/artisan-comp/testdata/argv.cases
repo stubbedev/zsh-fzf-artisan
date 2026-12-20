@@ -1,0 +1,4 @@
+# ARTISAN_PHP_COMMAND ("" when unset)  words printed, {project} standing for the project directory
+""                                {project}  php  artisan
+"docker compose exec -T app php"  {project}  docker  compose  exec  -T  app  php  artisan
+"'/opt/php 8/bin/php' -n"         {project}  "/opt/php 8/bin/php"  -n  artisan

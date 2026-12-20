@@ -38,6 +38,7 @@ const (
 	containerRoot    = "/srv/app"
 	vendorBin        = "vendor/bin"
 	vendorMarker     = "{vendor}"
+	projectMarker    = "{project}"
 	binDir           = "/usr/bin/"
 	scriptMode       = 0o700
 	wantValues       = "values"
@@ -53,6 +54,7 @@ const (
 	errSplitErr  = "Split(%q) error = %v, want %v"
 	errJoin      = "Join(%q) = %q, want %q"
 	errResolve   = "%s: Resolve = %+v, %v; want words %q, artisan %q, source %q"
+	errArgv      = "%s: Argv = %q, want %q"
 	errCollect   = "%s: %s = %q, want %q"
 	errCalls     = "%s: calls = %q, want %q"
 	errLookup    = "LookupValues(%q, %s, %v) = %v, want %v"
@@ -105,6 +107,7 @@ type resolveCase struct {
 	Words   []string          `json:"words"`
 	Artisan string            `json:"artisan"`
 	Source  string            `json:"source"`
+	Argv    []string          `json:"argv"`
 }
 
 func TestResolve(t *testing.T) {
@@ -134,14 +137,22 @@ func TestResolve(t *testing.T) {
 				return token.TextNone, os.ErrNotExist
 			},
 		}
+		markers := strings.NewReplacer(vendorMarker, p.Path(project.VendorDir), projectMarker, p.Dir)
 		want := make([]string, len(c.Words))
 		for i, w := range c.Words {
-			want[i] = strings.ReplaceAll(w, vendorMarker, p.Path(project.VendorDir))
+			want[i] = markers.Replace(w)
+		}
+		wantArgv := make([]string, len(c.Argv))
+		for i, w := range c.Argv {
+			wantArgv[i] = markers.Replace(w)
 		}
 		r, err := php.Resolve(env, p)
 		wantString := php.Join(append(slices.Clone(want), c.Artisan))
 		if err != nil || !slices.Equal(r.Exec.Words(), want) || r.Exec.String() != wantString || r.Source.String() != c.Source {
 			t.Errorf(errResolve, c.Name, r, err, want, c.Artisan, c.Source)
+		}
+		if got := r.Exec.Argv(p.Dir); !slices.Equal(got, wantArgv) {
+			t.Errorf(errArgv, c.Name, got, wantArgv)
 		}
 	}
 }

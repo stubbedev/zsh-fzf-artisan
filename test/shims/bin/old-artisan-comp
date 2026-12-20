@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "usage: artisan-comp complete|describe|doctor|version --cwd DIR [--current N] [-- WORDS...]" >&2
+exit 2

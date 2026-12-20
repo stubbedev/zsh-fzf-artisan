@@ -77,6 +77,10 @@ func (e Exec) artisan() string {
 
 func (e Exec) Words() []string { return append([]string{e.Binary}, e.Args...) }
 
+func (e Exec) Argv(dir string) []string {
+	return slices.Concat([]string{e.Program(dir)}, e.Args, []string{e.artisan()})
+}
+
 func (e Exec) String() string { return Join(append(e.Words(), e.artisan())) }
 
 func (e Exec) Artisan(ctx context.Context, p project.Project, args ...string) ([]byte, error) {

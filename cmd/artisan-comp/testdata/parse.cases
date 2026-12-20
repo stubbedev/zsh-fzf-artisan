@@ -4,3 +4,4 @@ ok version "" 0 version
 usage "" "" 0 complete --current x
 usage "" "" 0 complete --cwd
 usage "" "" 0 complete --cwd /app --current
+ok argv /app/app 0 argv --cwd /app/app

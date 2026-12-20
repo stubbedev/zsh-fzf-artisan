@@ -118,6 +118,45 @@ test-fish: build
     assert "typed value matches regardless of case" contains -- --mode=fast (candidates 'artisan app:sync --mode=F')
     assert "artisan wrapper runs php on the project's artisan" test (artisan | string collect) = (cat $listing | string collect)
 
+    set -l shims {{quote(shim_fixture)}}
+    set -l sail $shims/sail
+    set -l nophp
+    for d in $PATH
+        test -x $d/php; or set -a nophp $d
+    end
+    function output_is --argument-names name want got
+        if test "$got" = "$want"
+            echo "ok - $name"
+        else
+            echo "FAIL - $name: got '$got', want '$want'"
+            set -g fail 1
+        end
+    end
+
+    pushd app
+    output_is "artisan runs the resolved php from a subdirectory" (cat $listing | string collect) (artisan 2>&1 | string collect)
+    output_is "artisan runs ARTISAN_PHP_COMMAND in the project with every word kept" \
+        (string join \n -- $proj -n artisan 'a b' '' --x=1 | string collect) \
+        (ARTISAN_PHP_COMMAND=(string escape -- $shims/bin/argv)' -n' artisan 'a b' '' --x=1 2>&1 | string collect)
+    popd
+    output_is "artisan keeps stdin" piped (echo piped | ARTISAN_PHP_COMMAND='sh -c cat stdin' artisan 2>&1 | string collect)
+    set -a __artisan_warmed $sail
+    pushd $sail/vendor
+    output_is "artisan runs through Sail without host php" \
+        (string join \n -- sail $sail php artisan --version | string collect) \
+        (_ARTISAN_PHP_BIN= PATH=$shims/sail-path:(string join : $nophp) artisan --version 2>&1 | string collect)
+    popd
+    functions -c __artisan_bin __artisan_bin_current
+    function __artisan_bin
+        echo {{quote(shim_fixture / "bin" / "old-artisan-comp")}}
+    end
+    output_is "a binary without argv falls back to host php, silently" (cat $listing | string collect) (artisan 2>&1 | string collect)
+    functions -e __artisan_bin
+    functions -c __artisan_bin_current __artisan_bin
+    set -l unresolved (ARTISAN_PHP_COMMAND="'unclosed" artisan 2>&1 | string collect)
+    output_is "an unresolvable command fails with its status" 1 $pipestatus[1]
+    output_is "an unresolvable command names its cause" 1 (string match -q '*ARTISAN_PHP_COMMAND*' -- $unresolved; and echo 1)
+
     if test $fail -ne 0
         echo "fish shim tests FAILED" >&2
         exit 1
@@ -281,6 +320,42 @@ test-zsh: build
     words=(php script.php) CURRENT=2 service=php
     _artisan_php_wrapper || true
     assert_flag "non-artisan php falls back to previous completer" $PREV_PHP_CALLED
+
+    SHIMS={{quote(shim_fixture)}}
+    SAIL=$SHIMS/sail
+    typeset -ga nophp
+    for d in $path; do
+      [[ -x $d/php ]] || nophp+=$d
+    done
+    assert_output() {
+      local name=$1 want=$2 got=$3
+      if [[ $got == "$want" ]]; then
+        print "ok - $name"
+      else
+        print "FAIL - $name: got '$got', want '$want'"
+        fail=1
+      fi
+    }
+
+    assert_output "artisan runs the resolved php from a subdirectory" \
+      "$(<$SHIMS/list.json)" "$(builtin cd -q app && artisan 2>&1)"
+    assert_output "artisan runs ARTISAN_PHP_COMMAND in the project with every word kept" \
+      "$PROJ"$'\n'-n$'\n'artisan$'\n''a b'$'\n'$'\n'--x=1 \
+      "$(builtin cd -q app && ARTISAN_PHP_COMMAND="${(q)SHIMS}/bin/argv -n" artisan 'a b' '' --x=1 2>&1)"
+    assert_output "artisan keeps stdin" piped \
+      "$(print -r -- piped | ARTISAN_PHP_COMMAND='sh -c cat stdin' artisan 2>&1)"
+    assert_output "artisan runs through Sail without host php" \
+      sail$'\n'"$SAIL"$'\n'php$'\n'artisan$'\n'--version \
+      "$(builtin cd -q $SAIL/vendor && _ARTISAN_PHP_BIN= PATH=$SHIMS/sail-path:${(j.:.)nophp} artisan --version 2>&1)"
+    assert_output "a binary without argv falls back to host php, silently" \
+      "$(<$SHIMS/list.json)" "$(_ARTISAN_COMP_BIN=$SHIMS/bin/old-artisan-comp artisan 2>&1)"
+    unresolved=$(ARTISAN_PHP_COMMAND="'unclosed" artisan 2>&1)
+    assert_output "an unresolvable command fails with its status" 1 $?
+    [[ $unresolved == *ARTISAN_PHP_COMMAND* ]]
+    assert_output "an unresolvable command names its cause" 0 $?
+    cp -Rp $PROJ $WORK/made
+    assert_output "make: opens what the command created" "$WORK/made/app/Made.php" \
+      "$(builtin cd -q $WORK/made && ARTISAN_OPEN_ON_MAKE_EDITOR=echo ARTISAN_PHP_COMMAND="sh -c 'touch app/Made.php' make" artisan make:thing 2>&1)"
 
     if (( fail )); then
       print -u2 "zsh shim tests FAILED"

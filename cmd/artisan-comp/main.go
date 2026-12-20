@@ -6,6 +6,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strconv"
@@ -24,13 +25,17 @@ import (
 )
 
 const (
-	usage = "usage: artisan-comp complete|describe|doctor|version --cwd DIR [--current N] [-- WORDS...]"
+	usage = "usage: artisan-comp complete|describe|doctor|argv|version --cwd DIR [--current N] [-- WORDS...]"
+
+	commandArgv    = "argv"
+	wordTerminator = byte(0)
 
 	exitUsage = 2
 
 	errFlagValue = "%w: %s needs a value"
 	errCurrent   = "%w: %s %q is not a number: %v"
 	errMatch     = "reading %s: %v\n"
+	errArgv      = "writing the artisan command line of %s: %w"
 
 	nativeOne  = "1"
 	nativeTrue = token.TextTrue
@@ -101,12 +106,15 @@ func run(args []string) int {
 			return 1
 		}
 	}
+	phpEnv := php.Env{LookupEnv: os.LookupEnv, LookPath: exec.LookPath}
+	if inv.command == commandArgv {
+		return report(writeArgv(phpEnv, inv.cwd, os.Stdout))
+	}
 	dir, err := cache.Resolve(os.LookupEnv)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	phpEnv := php.Env{LookupEnv: os.LookupEnv, LookPath: exec.LookPath}
 	native := false
 	if v, ok := os.LookupEnv(engine.EnvNative); ok {
 		for _, on := range nativeOn {
@@ -141,6 +149,25 @@ func run(args []string) int {
 		return exitUsage
 	}
 	return 0
+}
+
+func writeArgv(env php.Env, cwd string, w io.Writer) error {
+	p, err := project.Find(cwd)
+	if err != nil {
+		return err
+	}
+	r, err := php.Locate(env, p)
+	if err != nil {
+		return err
+	}
+	var out []byte
+	for _, word := range append([]string{p.Dir}, r.Exec.Argv(p.Dir)...) {
+		out = append(append(out, word...), wordTerminator)
+	}
+	if _, err := w.Write(out); err != nil {
+		return fmt.Errorf(errArgv, p.Dir, err)
+	}
+	return nil
 }
 
 func filter() complete.Filter {

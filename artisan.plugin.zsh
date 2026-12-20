@@ -255,6 +255,26 @@ autoload -Uz add-zsh-hook 2>/dev/null && add-zsh-hook chpwd _artisan_prewarm
 # Warm the directory the shell started in, too.
 _artisan_prewarm
 
+function _artisan_run() {
+  local artisan_path=$1
+  shift
+  if [[ -n "$_ARTISAN_COMP_BIN" ]] || _artisan_locate_binary; then
+    local out
+    out=$("$_ARTISAN_COMP_BIN" argv --cwd "$PWD" 2>/dev/null)
+    local st=$?
+    if (( st == 0 )); then
+      local -a run=("${(@0)${out%$'\0'}}")
+      ( builtin cd -q -- "$run[1]" && exec "${(@)run[2,-1]}" "$@" )
+      return
+    fi
+    if (( st != 2 )); then
+      "$_ARTISAN_COMP_BIN" argv --cwd "$PWD" >/dev/null
+      return $st
+    fi
+  fi
+  "${_ARTISAN_PHP_BIN:-php}" "$artisan_path" "$@"
+}
+
 function artisan() {
   _artisan_find || {
     >&2 echo "zsh-artisan: artisan not found. Are you in a Laravel directory?"
@@ -265,11 +285,11 @@ function artisan() {
   # Use $EPOCHSECONDS (no fork) when zsh/datetime is loaded, else fall back to date.
   local artisan_start_time=${EPOCHSECONDS:-$(date +%s)}
 
-  "${_ARTISAN_PHP_BIN:-php}" "$artisan_path" "$@"
+  _artisan_run "$artisan_path" "$@"
 
   local artisan_exit_status=$?
 
-  if [[ $1 = "make:"* && -n "$ARTISAN_OPEN_ON_MAKE_EDITOR" ]]; then
+  if [[ ${1-} = "make:"* && -n "${ARTISAN_OPEN_ON_MAKE_EDITOR-}" ]]; then
     local project_dir=${artisan_path:h}
     # BSD find (macOS) does not support GNU's -newermt flag. Cross-platform fix:
     # create a temp reference file stamped to artisan_start_time and use -newer.
