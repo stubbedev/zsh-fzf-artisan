@@ -23,6 +23,7 @@ const (
 	errDecodeArguments = "arguments: %w"
 	errDecodeOptions   = "options: %w"
 	errExpectedObject  = "expected a JSON object or an empty array"
+	errAliasSeparator  = "alias %q contains the list separator %q"
 
 	cleanSpace          = string(rune(token.CharSpace))
 	cleanTab            = string(rune(token.CharTab))
@@ -79,19 +80,23 @@ func DecodeList(data []byte) ([]Command, error) {
 }
 
 func (c *commandJSON) command() (Command, error) {
+	aliases, err := aliasesFromUsage(c.Usage)
+	if err != nil {
+		return Command{}, err
+	}
 	cmd := Command{
-		Name:        c.Name,
+		Name:        Clean(c.Name),
 		Description: Clean(c.Description),
 		Hidden:      c.Hidden,
-		Aliases:     aliasesFromUsage(c.Usage),
+		Aliases:     aliases,
 	}
-	err := eachMember(c.Definition.Arguments, func(key string, raw json.RawMessage) error {
+	err = eachMember(c.Definition.Arguments, func(key string, raw json.RawMessage) error {
 		var a argumentJSON
 		if err := json.Unmarshal(raw, &a); err != nil {
 			return err
 		}
 		cmd.Arguments = append(cmd.Arguments, Argument{
-			Name:        key,
+			Name:        Clean(key),
 			Description: Clean(a.Description),
 			Required:    a.Required,
 			Array:       a.Array,
@@ -107,8 +112,8 @@ func (c *commandJSON) command() (Command, error) {
 			return err
 		}
 		cmd.Options = append(cmd.Options, Option{
-			Name:          key,
-			Shortcuts:     SplitShortcuts(o.Shortcut),
+			Name:          Clean(key),
+			Shortcuts:     SplitShortcuts(Clean(o.Shortcut)),
 			Description:   Clean(o.Description),
 			Default:       displayDefault(o.Default),
 			AcceptValue:   o.AcceptValue,
@@ -123,14 +128,18 @@ func (c *commandJSON) command() (Command, error) {
 	return cmd, nil
 }
 
-func aliasesFromUsage(usage []string) []string {
+func aliasesFromUsage(usage []string) ([]string, error) {
 	var aliases []string
 	for i, u := range usage {
-		if i > 0 && u != token.TextNone && !strings.Contains(u, usageSeparator) {
-			aliases = append(aliases, u)
+		if i == 0 || u == token.TextNone || strings.Contains(u, usageSeparator) {
+			continue
 		}
+		if strings.Contains(u, listSeparator) {
+			return nil, fmt.Errorf(errAliasSeparator, u, listSeparator)
+		}
+		aliases = append(aliases, Clean(u))
 	}
-	return aliases
+	return aliases, nil
 }
 
 func eachMember(raw json.RawMessage, visit func(key string, value json.RawMessage) error) error {

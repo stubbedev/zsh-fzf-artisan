@@ -31,7 +31,7 @@ func ParseSignature(signature string) Command {
 		if end < 0 {
 			break
 		}
-		tok := strings.TrimSpace(rest[open+1 : open+1+end])
+		tok := Clean(strings.TrimSpace(rest[open+1 : open+1+end]))
 		rest = rest[open+1+end+1:]
 		if tok == token.TextNone {
 			continue
@@ -56,7 +56,7 @@ func signatureName(signature string) string {
 func splitDescription(tok string) (string, string) {
 	for i := 1; i+1 < len(tok); i++ {
 		if tok[i:i+1] == descriptionMarker && isSpace(tok[i-1]) && isSpace(tok[i+1]) {
-			return strings.TrimRightFunc(tok[:i], unicode.IsSpace), Clean(strings.TrimSpace(tok[i+1:]))
+			return strings.TrimRightFunc(tok[:i], unicode.IsSpace), strings.TrimSpace(tok[i+1:])
 		}
 	}
 	return tok, token.TextNone

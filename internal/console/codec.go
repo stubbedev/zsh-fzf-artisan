@@ -119,7 +119,11 @@ func commandNamed(line []byte, name string) bool {
 	if string(field(line, 0)) == name {
 		return true
 	}
-	for alias := range bytes.SplitSeq(field(line, 2), []byte(listSeparator)) {
+	aliases := field(line, 2)
+	if len(aliases) == 0 {
+		return false
+	}
+	for alias := range bytes.SplitSeq(aliases, []byte(listSeparator)) {
 		if string(alias) == name {
 			return true
 		}

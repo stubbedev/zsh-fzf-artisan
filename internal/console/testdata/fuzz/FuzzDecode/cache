@@ -1,0 +1,3 @@
+go test fuzz v1
+[]byte("C\tapp:sync\t\tsync\tSync things\nA\tsource\tr\tThe source\nO\tmode\tv\tm|M\ta b\tMode\nO\tforce\t\t\t\tForce\nO\tpath\tvVm\t\t\tPaths\nO\tstep\tvV\t\t5\tStep\nO\ton\tv\t\ttrue\tOn\nC\tschedule:finish\th\t\tFinish\n")
+string("sync")
