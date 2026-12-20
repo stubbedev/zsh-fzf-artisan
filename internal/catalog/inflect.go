@@ -19,8 +19,7 @@ const (
 	braceOpen        = string(rune(token.CharLeftBrace))
 	braceClose       = string(rune(token.CharRightBrace))
 
-	highestBMPRune    = 0xFFFF
-	asciiCaseDistance = token.CharLowerA - token.CharUpperA
+	highestBMPRune = 0xFFFF
 
 	errDelimited = "reading the pluralisation rules: pattern %q carries its own delimiters"
 	errPattern   = "compiling the pluralisation pattern %q: %w"
@@ -136,7 +135,7 @@ func (r rulesetInflector) inflect(word string) string {
 	lower := token.ToLowerASCII(word)
 	if to, ok := r.irregular[lower]; ok {
 		if lower[0] != word[0] {
-			to = string(upperASCII(to[0])) + to[1:]
+			to = string(token.UpperASCII(to[0])) + to[1:]
 		}
 		if to != word {
 			return to
@@ -168,7 +167,7 @@ func (p pluralizer) table(class string) string {
 
 func lastStudlyWord(studly string) int {
 	for i := len(studly) - 1; i > 0; i-- {
-		if isUpperASCII(studly[i]) {
+		if token.IsUpperASCII(studly[i]) {
 			return i
 		}
 	}
@@ -179,7 +178,7 @@ func endsInWordRune(word string) bool {
 	r, size := utf8.DecodeLastRuneInString(word)
 	if r < utf8.RuneSelf {
 		c := word[len(word)-1]
-		return token.IsDigit(c) || isUpperASCII(c) || isLowerASCII(c)
+		return token.IsDigit(c) || token.IsUpperASCII(c) || token.IsLowerASCII(c)
 	}
 	return size > 1 && r <= highestBMPRune
 }
@@ -200,25 +199,14 @@ func ucfirst(s string) string {
 	if s == token.TextNone {
 		return s
 	}
-	return string(upperASCII(s[0])) + s[1:]
-}
-
-func isUpperASCII(c byte) bool { return c >= token.CharUpperA && c <= token.CharUpperZ }
-
-func isLowerASCII(c byte) bool { return c >= token.CharLowerA && c <= token.CharLowerZ }
-
-func upperASCII(c byte) byte {
-	if isLowerASCII(c) {
-		return c - asciiCaseDistance
-	}
-	return c
+	return string(token.UpperASCII(s[0])) + s[1:]
 }
 
 func snakeCase(studly string) string {
 	var b strings.Builder
 	b.Grow(len(studly) + len(studly)/4)
 	for i := range len(studly) {
-		if i > 0 && isUpperASCII(studly[i]) {
+		if i > 0 && token.IsUpperASCII(studly[i]) {
 			b.WriteByte(token.CharUnderscore)
 		}
 		b.WriteByte(studly[i])
