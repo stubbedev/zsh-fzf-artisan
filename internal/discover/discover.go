@@ -46,15 +46,17 @@ type Result struct {
 	Commands    []console.Command
 	Sources     map[string][]extract.Source
 	ConsoleDirs []string
+	Env         []string
 }
 
 type Inputs struct {
-	Project  project.Project
-	Composer project.Composer
-	Packages []autoload.Package
-	Library  *phpsrc.Library
-	Memo     *cache.Memo
-	Walker   *walk.Walker
+	Project   project.Project
+	Composer  project.Composer
+	Packages  []autoload.Package
+	Library   *phpsrc.Library
+	Memo      *cache.Memo
+	Walker    *walk.Walker
+	LookupEnv func(string) (string, bool)
 }
 
 type discoverer struct {
@@ -164,7 +166,7 @@ func (d *discoverer) registered() []string {
 }
 
 func (d *discoverer) providerCommands() ([]string, map[string]bool, error) {
-	conf, err := projectConfiguration(d.in.Project, d.in.Library)
+	conf, err := projectConfiguration(d.in.Project, d.in.Library, d.in.LookupEnv)
 	var providers []*phpsrc.File
 	for _, p := range d.in.Packages {
 		for _, provider := range p.Providers {
@@ -197,6 +199,7 @@ func (d *discoverer) providerCommands() ([]string, map[string]bool, error) {
 	for path := range live {
 		delete(dead, path)
 	}
+	d.result.Env = conf.consultedEnv()
 	return registered, dead, err
 }
 

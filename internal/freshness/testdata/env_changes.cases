@@ -1,0 +1,6 @@
+# variable  set before  value before  set after  value after  changed
+TOOLS_ENABLED  true   "1"  true   "1"  false
+TOOLS_ENABLED  true   "1"  true   "0"  true
+TOOLS_ENABLED  true   ""   false  ""   true
+TOOLS_ENABLED  false  ""   true   ""   true
+TOOLS_ENABLED  false  ""   false  ""   false

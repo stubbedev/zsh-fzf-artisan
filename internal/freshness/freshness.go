@@ -122,6 +122,22 @@ func EncodeConsoleDirs(dirs []string) []byte {
 	return enc.Bytes()
 }
 
+func EncodeEnv(names []string, lookupEnv func(string) (string, bool)) []byte {
+	var enc cache.Encoder
+	enc.Strings(names)
+	for _, name := range names {
+		value, set := lookupEnv(name)
+		enc.Bool(set)
+		enc.String(value)
+	}
+	return enc.Bytes()
+}
+
+func EnvChanged(encoded []byte, lookupEnv func(string) (string, bool)) bool {
+	names := cache.NewDecoder(string(encoded)).Strings()
+	return !bytes.Equal(EncodeEnv(names, lookupEnv), encoded)
+}
+
 func CommandSources(p project.Project, c project.Composer, w *walk.Walker) Commands {
 	n := newNewest()
 	n.file(p.Artisan)

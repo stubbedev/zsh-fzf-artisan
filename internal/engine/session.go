@@ -195,7 +195,7 @@ func (s *session) discover(start time.Time) (discover.Result, error) {
 		return discover.Result{}, err
 	}
 	memo := s.openMemo(cache.SuffixCommandsMemo, start, s.autoloadContext())
-	result, err := discover.Discover(discover.Inputs{Project: s.project, Composer: s.composerLayout(), Packages: ws.packages, Library: ws.lib, Memo: memo, Walker: s.walker()})
+	result, err := discover.Discover(discover.Inputs{Project: s.project, Composer: s.composerLayout(), Packages: ws.packages, Library: ws.lib, Memo: memo, Walker: s.walker(), LookupEnv: s.e.cfg.LookupEnv})
 	s.warn(err)
 	if err := s.abortOnAutoload(); err != nil {
 		return discover.Result{}, err
@@ -212,13 +212,14 @@ func (s *session) staticDefs() error {
 	if err != nil {
 		return err
 	}
-	s.setDefs(result.Commands, result.ConsoleDirs, snapshot.OriginProvisional, now)
+	s.setDefs(result.Commands, result, snapshot.OriginProvisional, now)
 	return nil
 }
 
-func (s *session) setDefs(commands []console.Command, consoleDirs []string, origin snapshot.Origin, at time.Time) {
+func (s *session) setDefs(commands []console.Command, discovered discover.Result, origin snapshot.Origin, at time.Time) {
 	s.snap.Origin = origin
-	s.snap.ConsoleDirs = freshness.EncodeConsoleDirs(consoleDirs)
+	s.snap.ConsoleDirs = freshness.EncodeConsoleDirs(discovered.ConsoleDirs)
+	s.snap.Env = freshness.EncodeEnv(discovered.Env, s.e.cfg.LookupEnv)
 	s.snap.Defs = console.Encode(commands)
 	s.snap.Commands = complete.Commands(commands)
 	s.snap.Globals = console.EncodeOptions(console.SharedOptions(commands))

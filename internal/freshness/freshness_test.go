@@ -31,6 +31,8 @@ const (
 	pairFields         = 2
 	entryChangeCases   = "entry_changes.cases"
 	entryChangeFields  = 5
+	envChangeCases     = "env_changes.cases"
+	envChangeFields    = 6
 	projectFixture     = "project"
 	probeFile          = "probe"
 	sourcesCommands    = "commands"
@@ -49,6 +51,7 @@ const (
 	errLayout        = "%v: Composer layout %s = %s, want %s"
 	errAutoload      = "%v: autoload sources %v do not include %s"
 	errEntryChange   = "%s %s %s %s: stale = %v, want %v"
+	errEnvChange     = "%q: changed = %v, want %v"
 	errUnknownOp     = "unknown operation %q"
 	errUnknownSource = "unknown sources %q"
 )
@@ -338,5 +341,27 @@ func waitPast(t *testing.T, instant time.Time) {
 			t.Fatal(err)
 		}
 		time.Sleep(time.Millisecond)
+	}
+}
+
+func envOf(name string, set bool, value string) func(string) (string, bool) {
+	return func(n string) (string, bool) {
+		if n != name || !set {
+			return token.TextNone, false
+		}
+		return value, true
+	}
+}
+
+func TestEnvChanged(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range casefile.Fixed(t, envChangeCases, envChangeFields) {
+		before := envOf(c[0], casefile.Bool(t, c[1]), c[2])
+		after := envOf(c[0], casefile.Bool(t, c[3]), c[4])
+		encoded := freshness.EncodeEnv([]string{c[0]}, before)
+		if got, want := freshness.EnvChanged(encoded, after), casefile.Bool(t, c[5]); got != want {
+			t.Errorf(errEnvChange, c, got, want)
+		}
 	}
 }

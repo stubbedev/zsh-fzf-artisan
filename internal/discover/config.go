@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/stubbedev/phpkit/ast"
@@ -39,10 +41,25 @@ const (
 )
 
 type configuration struct {
-	dir    string
-	env    map[string]string
-	merged map[string][]value
-	lib    *phpsrc.Library
+	dir       string
+	lookupEnv func(string) (string, bool)
+	dotenv    map[string]string
+	consulted map[string]bool
+	merged    map[string][]value
+	lib       *phpsrc.Library
+}
+
+func (c *configuration) env(name string) (string, bool) {
+	c.consulted[name] = true
+	if s, ok := c.lookupEnv(name); ok {
+		return s, true
+	}
+	s, ok := c.dotenv[name]
+	return s, ok
+}
+
+func (c *configuration) consultedEnv() []string {
+	return slices.Sorted(maps.Keys(c.consulted))
 }
 
 func readEnv(path string) (map[string]string, error) {
@@ -233,7 +250,7 @@ func (c *configuration) truth(v value) tristate {
 		if !ok {
 			return unknown
 		}
-		if s, ok := c.env[name]; ok {
+		if s, ok := c.env(name); ok {
 			return envTruth(s)
 		}
 		return c.truth(value{v.f, v.f.Arg(call.Args(), 1, phpsrc.ParamDefault)})
@@ -241,7 +258,10 @@ func (c *configuration) truth(v value) tristate {
 	return unknown
 }
 
-func projectConfiguration(p project.Project, lib *phpsrc.Library) (*configuration, error) {
-	env, err := readEnv(p.Path(EnvFile))
-	return &configuration{dir: p.Path(project.ConfigDir), env: env, merged: map[string][]value{}, lib: lib}, err
+func projectConfiguration(p project.Project, lib *phpsrc.Library, lookupEnv func(string) (string, bool)) (*configuration, error) {
+	dotenv, err := readEnv(p.Path(EnvFile))
+	return &configuration{
+		dir: p.Path(project.ConfigDir), lookupEnv: lookupEnv, dotenv: dotenv,
+		consulted: map[string]bool{}, merged: map[string][]value{}, lib: lib,
+	}, err
 }

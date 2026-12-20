@@ -187,7 +187,8 @@ func (s *session) defsStale(now time.Time) bool {
 	case s.snap.Origin == snapshot.OriginStatic && now.Sub(time.Unix(0, s.snap.DefsAt)) > staticRetry:
 		return true
 	}
-	return freshness.CommandSources(s.project, s.composerLayout(), s.walker()).Stale(s.snap.DefsAt, s.snap.ConsoleDirs)
+	return freshness.EnvChanged(s.snap.Env, s.e.cfg.LookupEnv) ||
+		freshness.CommandSources(s.project, s.composerLayout(), s.walker()).Stale(s.snap.DefsAt, s.snap.ConsoleDirs)
 }
 
 func (s *session) fullDefs(now time.Time) error {
@@ -207,12 +208,12 @@ func (s *session) fullDefs(now time.Time) error {
 	if list.err == nil {
 		commands, err := console.DecodeList(list.data)
 		if err == nil && len(commands) > 0 {
-			s.setDefs(commands, result.ConsoleDirs, snapshot.OriginPHP, now)
+			s.setDefs(commands, result, snapshot.OriginPHP, now)
 			return nil
 		}
 		list.err = err
 	}
 	s.warn(list.err)
-	s.setDefs(result.Commands, result.ConsoleDirs, snapshot.OriginStatic, now)
+	s.setDefs(result.Commands, result, snapshot.OriginStatic, now)
 	return nil
 }

@@ -1,2 +1,2 @@
-# commands  definitions  catalog  runtime  migrations  globals  console dirs
-"Artisan Command\na\t\n"  "C\ta\n"  "# catalog\n"  "a\toption\tmode\tfast\tQuick\n"  "0001_create_users\tran, batch 1\n"  "O\tenv\tv\t\t\tThe environment\n"  "/app/app/Console"
+# commands  definitions  catalog  runtime  migrations  globals  console dirs  env
+"Artisan Command\na\t\n"  "C\ta\n"  "# catalog\n"  "a\toption\tmode\tfast\tQuick\n"  "0001_create_users\tran, batch 1\n"  "O\tenv\tv\t\t\tThe environment\n"  "/app/app/Console"  "TOOLS_ENABLED"

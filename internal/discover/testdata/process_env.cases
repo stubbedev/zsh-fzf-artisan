@@ -1,0 +1,4 @@
+# variable exported in the shell  value; each overrides the project's .env
+TOOLS_ENABLED       false
+TOOLS_EXPERIMENTAL  true
+TOOLS_LEGACY        ""
