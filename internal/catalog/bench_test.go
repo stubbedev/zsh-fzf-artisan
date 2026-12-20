@@ -25,7 +25,7 @@ func BenchmarkValuesLargeSet(b *testing.B) {
 	data := c.Encode()
 	b.ReportAllocs()
 	for b.Loop() {
-		if got := catalog.Values(data, catalog.Tests); len(got) != 22000 {
+		if got := decode(b, data, catalog.Tests); len(got) != 22000 {
 			b.Fatal(len(got))
 		}
 	}

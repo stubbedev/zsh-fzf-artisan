@@ -1,15 +1,15 @@
-# catalog
-testoption	bootstrap=	A PHP script that is included before the tests run
-testoption	colors==	Use colors in output ("never", "auto" or "always")
-testoption	columns=	Number of columns to use for progress output
-testoption	c|configuration=	Read configuration from XML file
-testoption	filter=	Filter which tests to run
-testoption	h|help	Prints this usage information
-testoption	no-coverage
-testoption	stop-on-defect
-testoption	testsuite=	Only run tests from the specified test suite(s)
-testoption	bail	Stop execution upon first not-passed test
-testoption	coverage	Generate code coverage report and output to standard output
-testoption	exactly=	Set the exact required coverage percentage, and fail if not met
-testoption	mutate	Runs mutation testing, to understand the quality of your tests
-testoption	class=	Generate mutations for the given class(es). E.g. --class=App\\Models
+# catalog 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 718 0 0 0 0 0 0 0 0 0 0
+bootstrap=	A PHP script that is included before the tests run
+colors==	Use colors in output ("never", "auto" or "always")
+columns=	Number of columns to use for progress output
+c|configuration=	Read configuration from XML file
+filter=	Filter which tests to run
+h|help	Prints this usage information
+no-coverage
+stop-on-defect
+testsuite=	Only run tests from the specified test suite(s)
+bail	Stop execution upon first not-passed test
+coverage	Generate code coverage report and output to standard output
+exactly=	Set the exact required coverage percentage, and fail if not met
+mutate	Runs mutation testing, to understand the quality of your tests
+class=	Generate mutations for the given class(es). E.g. --class=App\\Models

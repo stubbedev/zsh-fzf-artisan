@@ -1,6 +1,7 @@
 package catalog_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,6 +25,7 @@ const (
 	configRefCases = "config_ref.cases"
 	configKeyCases = "config_keys.cases"
 	tableCases     = "tables.cases"
+	corruptIndex   = "corrupt_index.cases"
 	catalogGolden  = "catalog" + golden.Extension
 	refFields      = 3
 	errDescribed   = "Values after Encode = %+v, want %+v"
@@ -32,6 +34,10 @@ const (
 	errKind        = "unknown kind %q"
 	errTable       = "TableOf(%q) = %q, want %q"
 	errBuildSet    = "BuildSet(%d) = %+v, want %+v from Build"
+	errAccepted    = "%s(%q) = %v, want an error for a corrupt index"
+	errCounts      = "Counts = %v, want %v from the values of each set"
+	funcValues     = "Values"
+	funcCounts     = "Counts"
 )
 
 func inputs(t *testing.T) catalog.Inputs {
@@ -58,6 +64,15 @@ func build(t *testing.T) []byte {
 	return c.Encode()
 }
 
+func decode(tb testing.TB, data []byte, s catalog.Set) []complete.Candidate {
+	tb.Helper()
+	values, err := catalog.Values(data, s)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return values
+}
+
 func ref(t *testing.T, fields []string) (string, console.Ref) {
 	t.Helper()
 	kind, ok := console.ParseKind(fields[1])
@@ -76,7 +91,7 @@ func TestBuild(t *testing.T) {
 		want := tc[refFields:]
 		var got []string
 		if set, ok := catalog.For(command, r); ok {
-			got = values(catalog.Values(data, set))
+			got = values(decode(t, data, set))
 		}
 		if !slices.Equal(got, want) {
 			t.Errorf(errValues, command, r.Kind, r.Name, got, want)
@@ -84,7 +99,7 @@ func TestBuild(t *testing.T) {
 	}
 
 	config, _ := catalog.For(ref(t, casefile.Fixed(t, configRefCases, refFields)[0]))
-	keys := values(catalog.Values(data, config))
+	keys := values(decode(t, data, config))
 	for _, k := range casefile.Strings(t, configKeyCases) {
 		if !slices.Contains(keys, k) {
 			t.Errorf(errConfigKeys, keys, k)
@@ -107,7 +122,7 @@ func TestDescriptionsSurviveEncoding(t *testing.T) {
 	for _, row := range casefile.Fixed(t, describedCases, 2) {
 		c[catalog.ConfigKeys] = append(c[catalog.ConfigKeys], complete.Candidate{Value: row[0], Description: row[1]})
 	}
-	if got := catalog.Values(c.Encode(), catalog.ConfigKeys); !slices.Equal(got, c[catalog.ConfigKeys]) {
+	if got := decode(t, c.Encode(), catalog.ConfigKeys); !slices.Equal(got, c[catalog.ConfigKeys]) {
 		t.Errorf(errDescribed, got, c[catalog.ConfigKeys])
 	}
 }
@@ -138,8 +153,42 @@ func TestBuildSetMatchesBuild(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := catalog.Values(data, s); !slices.Equal(got, want) {
+		if want := decode(t, data, s); !slices.Equal(got, want) {
 			t.Errorf(errBuildSet, s, got, want)
 		}
+	}
+}
+
+func TestCorruptIndexIsAnError(t *testing.T) {
+	t.Parallel()
+
+	for _, data := range casefile.Strings(t, corruptIndex) {
+		for s := range catalog.NumSets {
+			if got, err := catalog.Values([]byte(data), s); err == nil {
+				t.Errorf(errAccepted, funcValues, data, got)
+			}
+		}
+		if got, err := catalog.Counts([]byte(data)); err == nil {
+			t.Errorf(errAccepted, funcCounts, data, got)
+		}
+	}
+}
+
+func TestCountsMatchValues(t *testing.T) {
+	t.Parallel()
+
+	data := build(t)
+	got, err := catalog.Counts(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{}
+	for s := range catalog.NumSets {
+		if n := len(decode(t, data, s)); n > 0 {
+			want[catalog.Tag(s)] = n
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf(errCounts, got, want)
 	}
 }

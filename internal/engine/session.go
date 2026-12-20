@@ -236,7 +236,9 @@ func (s *session) command(name string) (console.Command, bool) {
 
 func (s *session) catalogSet(set catalog.Set) []complete.Candidate {
 	if s.snap.HasCatalog() {
-		return catalog.Values(s.snap.Catalog, set)
+		values, err := catalog.Values(s.snap.Catalog, set)
+		s.warn(err)
+		return values
 	}
 	ws, err := s.workspace()
 	if err != nil {

@@ -1,170 +1,170 @@
-# catalog
-model	Category	categories
-model	Invoice	billing_documents
-model	TeamPerson	members
-model	User	users
-seeder	DatabaseSeeder	database/seeders/DatabaseSeeder.php
-provider	Acme\Pkg\AcmeServiceProvider	acme/pkg
-provider	App\Providers\AppServiceProvider	app/Providers/AppServiceProvider.php
-configkey	app	config/app.php
-configkey	app.cipher	"AES-256-CBC"
-configkey	app.debug	env(APP_DEBUG, false)
-configkey	app.enabled	true
-configkey	app.env	env(APP_ENV)
-configkey	app.locale	'en'
-configkey	app.name	env(APP_NAME, 'Laravel')
-configkey	app.path
-configkey	app.providers	array(3)
-configkey	app.timeout	-1
-configkey	auth	config/auth.php
-configkey	auth.guards	array(2)
-configkey	auth.guards.api	array(1)
-configkey	auth.guards.api.driver	'token'
-configkey	auth.guards.web	array(1)
-configkey	auth.guards.web.driver	'session'
-configkey	auth.passwords	array(1)
-configkey	auth.passwords.users	array(1)
-configkey	auth.passwords.users.provider	'users'
-configkey	cache	config/cache.php
-configkey	cache.default	env(CACHE_STORE, 'database')
-configkey	cache.stores	array(2)
-configkey	cache.stores.array	array(1)
-configkey	cache.stores.array.driver	'array'
-configkey	cache.stores.redis	array(2)
-configkey	cache.stores.redis.connection	'cache'
-configkey	cache.stores.redis.driver	'redis'
-configkey	database	config/database.php
-configkey	database.connections	array(2)
-configkey	database.connections.mysql	array(1)
-configkey	database.connections.mysql.driver	env(DB_DRIVER, 'mysql')
-configkey	database.connections.sqlite	array(1)
-configkey	database.connections.sqlite.driver	'sqlite'
-configkey	filesystems	config/filesystems.php
-configkey	filesystems.disks	array(2)
-configkey	filesystems.disks.local	array(1)
-configkey	filesystems.disks.local.driver	'local'
-configkey	filesystems.disks.s3	array(0)
-configkey	queue	config/queue.php
-configkey	queue.connections	array(2)
-configkey	queue.connections.database	array(2)
-configkey	queue.connections.database.driver	'database'
-configkey	queue.connections.database.queue	'jobs'
-configkey	queue.connections.redis	array(2)
-configkey	queue.connections.redis.driver	'redis'
-configkey	queue.connections.redis.queue	env(REDIS_QUEUE, 'default')
-qconn	redis	redis
-qconn	database	database
-dbconn	sqlite	sqlite
-dbconn	mysql	mysql
-store	array	array
-store	redis	redis
-disk	local	local
-disk	s3
-guard	web	session
-guard	api	token
-test	ThingTest	tests/ThingTest.php
-test	UserTest	tests/Unit/UserTest.php
-test	adds numbers	tests/Feature/PestTest.php
-test	divides	tests/Feature/PestTest.php
-test	itUsesAttribute	tests/ThingTest.php
-test	itUsesDocblock	tests/ThingTest.php
-test	itUsesFqcnAttribute	tests/ThingTest.php
-test	math	tests/Feature/PestTest.php
-test	multiplies	tests/Feature/PestTest.php
-test	runs in a test case	tests/Feature/PestTest.php
-test	subtracts numbers	tests/Feature/PestTest.php
-test	testClassic	2 files
-test	testOne	tests/ThingTest.php
-test	testTwo	tests/ThingTest.php
-migration	database/migrations/2024_01_01_000000_create_users_table.php
-env	local
-env	production
-event	UserRegistered	app/Events/UserRegistered.php
-table	orders
-table	users
-suite	Feature
-suite	Unit
-group	browser
-group	documented
-group	feature	5 tests
-group	integration	1 test
-group	legacy	1 test
-group	math	3 tests
-group	pest-file	5 tests
-group	slow	7 tests
-group	stray	1 test
-route	admin.dashboard	GET|HEAD admin/dashboard
-route	admin.hook	ANY admin/hook
-route	admin.users.update	PUT admin/users
-route	home	GET|HEAD /
-route	home.store	POST /
-route	photos	photos
-queue	default
-queue	jobs
-uri	admin/dashboard	admin.dashboard
-uri	admin/hook	admin.hook
-uri	admin/users	admin.users.update
-uri	photos	photos
-publishtag	acme-config	Acme\Pkg\AcmeServiceProvider
-publishtag	acme-migrations	Acme\Pkg\AcmeServiceProvider
-publishtag	app-assets	App\Providers\AppServiceProvider
-publishtag	migrations	Acme\Pkg\AcmeServiceProvider, App\Providers\AppServiceProvider
-frameworkconfig	app
-frameworkconfig	broadcasting
-broker	users	users
-httpmethod	GET
-httpmethod	POST
-httpmethod	PUT
-httpmethod	PATCH
-httpmethod	DELETE
-httpmethod	OPTIONS
-httpmethod	HEAD
-shell	bash
-shell	fish
-shell	zsh
-testoption	filter=	Filter which tests to run (phpunit)
-testoption	group=	Only run tests from the specified group(s) (phpunit)
-testoption	exclude-group=	Exclude tests from the specified group(s) (phpunit)
-testoption	testsuite=	Only run tests from the specified test suite (phpunit)
-make:controller	CategoryController	for model Category
-make:controller	InvoiceController	for model Invoice
-make:controller	TeamPersonController	for model TeamPerson
-make:policy	CategoryPolicy	for model Category
-make:policy	InvoicePolicy	for model Invoice
-make:policy	TeamPersonPolicy	for model TeamPerson
-make:policy	UserPolicy	for model User
-make:factory	InvoiceFactory	for model Invoice
-make:factory	TeamPersonFactory	for model TeamPerson
-make:factory	UserFactory	for model User
-make:seeder	CategorySeeder	for model Category
-make:seeder	InvoiceSeeder	for model Invoice
-make:seeder	TeamPersonSeeder	for model TeamPerson
-make:seeder	UserSeeder	for model User
-make:observer	CategoryObserver	for model Category
-make:observer	InvoiceObserver	for model Invoice
-make:observer	TeamPersonObserver	for model TeamPerson
-make:observer	UserObserver	for model User
-make:resource	CategoryResource	for model Category
-make:resource	CategoryCollection	for model Category
-make:resource	InvoiceResource	for model Invoice
-make:resource	InvoiceCollection	for model Invoice
-make:resource	TeamPersonResource	for model TeamPerson
-make:resource	TeamPersonCollection	for model TeamPerson
-make:resource	UserResource	for model User
-make:resource	UserCollection	for model User
-make:request	StoreCategoryRequest	for model Category
-make:request	UpdateCategoryRequest	for model Category
-make:request	StoreInvoiceRequest	for model Invoice
-make:request	UpdateInvoiceRequest	for model Invoice
-make:request	StoreTeamPersonRequest	for model TeamPerson
-make:request	UpdateTeamPersonRequest	for model TeamPerson
-make:request	StoreUserRequest	for model User
-make:request	UpdateUserRequest	for model User
-make:test	CategoryTest	for model Category
-make:test	InvoiceTest	for model Invoice
-make:test	TeamPersonTest	for model TeamPerson
-make:job	ProcessCategory	for model Category
-make:job	ProcessInvoice	for model Invoice
-make:job	ProcessTeamPerson	for model TeamPerson
-make:job	ProcessUser	for model User
-make:listener	SendUserRegisteredNotification	for event UserRegistered
+# catalog 76 51 108 1408 30 26 24 15 22 487 61 17 45 13 13 125 150 13 99 204 17 12 39 14 0 237 116 130 99 130 138 284 312 98 134 56
+Category	categories
+Invoice	billing_documents
+TeamPerson	members
+User	users
+DatabaseSeeder	database/seeders/DatabaseSeeder.php
+Acme\Pkg\AcmeServiceProvider	acme/pkg
+App\Providers\AppServiceProvider	app/Providers/AppServiceProvider.php
+app	config/app.php
+app.cipher	"AES-256-CBC"
+app.debug	env(APP_DEBUG, false)
+app.enabled	true
+app.env	env(APP_ENV)
+app.locale	'en'
+app.name	env(APP_NAME, 'Laravel')
+app.path
+app.providers	array(3)
+app.timeout	-1
+auth	config/auth.php
+auth.guards	array(2)
+auth.guards.api	array(1)
+auth.guards.api.driver	'token'
+auth.guards.web	array(1)
+auth.guards.web.driver	'session'
+auth.passwords	array(1)
+auth.passwords.users	array(1)
+auth.passwords.users.provider	'users'
+cache	config/cache.php
+cache.default	env(CACHE_STORE, 'database')
+cache.stores	array(2)
+cache.stores.array	array(1)
+cache.stores.array.driver	'array'
+cache.stores.redis	array(2)
+cache.stores.redis.connection	'cache'
+cache.stores.redis.driver	'redis'
+database	config/database.php
+database.connections	array(2)
+database.connections.mysql	array(1)
+database.connections.mysql.driver	env(DB_DRIVER, 'mysql')
+database.connections.sqlite	array(1)
+database.connections.sqlite.driver	'sqlite'
+filesystems	config/filesystems.php
+filesystems.disks	array(2)
+filesystems.disks.local	array(1)
+filesystems.disks.local.driver	'local'
+filesystems.disks.s3	array(0)
+queue	config/queue.php
+queue.connections	array(2)
+queue.connections.database	array(2)
+queue.connections.database.driver	'database'
+queue.connections.database.queue	'jobs'
+queue.connections.redis	array(2)
+queue.connections.redis.driver	'redis'
+queue.connections.redis.queue	env(REDIS_QUEUE, 'default')
+redis	redis
+database	database
+sqlite	sqlite
+mysql	mysql
+array	array
+redis	redis
+local	local
+s3
+web	session
+api	token
+ThingTest	tests/ThingTest.php
+UserTest	tests/Unit/UserTest.php
+adds numbers	tests/Feature/PestTest.php
+divides	tests/Feature/PestTest.php
+itUsesAttribute	tests/ThingTest.php
+itUsesDocblock	tests/ThingTest.php
+itUsesFqcnAttribute	tests/ThingTest.php
+math	tests/Feature/PestTest.php
+multiplies	tests/Feature/PestTest.php
+runs in a test case	tests/Feature/PestTest.php
+subtracts numbers	tests/Feature/PestTest.php
+testClassic	2 files
+testOne	tests/ThingTest.php
+testTwo	tests/ThingTest.php
+database/migrations/2024_01_01_000000_create_users_table.php
+local
+production
+UserRegistered	app/Events/UserRegistered.php
+orders
+users
+Feature
+Unit
+browser
+documented
+feature	5 tests
+integration	1 test
+legacy	1 test
+math	3 tests
+pest-file	5 tests
+slow	7 tests
+stray	1 test
+admin.dashboard	GET|HEAD admin/dashboard
+admin.hook	ANY admin/hook
+admin.users.update	PUT admin/users
+home	GET|HEAD /
+home.store	POST /
+photos	photos
+default
+jobs
+admin/dashboard	admin.dashboard
+admin/hook	admin.hook
+admin/users	admin.users.update
+photos	photos
+acme-config	Acme\Pkg\AcmeServiceProvider
+acme-migrations	Acme\Pkg\AcmeServiceProvider
+app-assets	App\Providers\AppServiceProvider
+migrations	Acme\Pkg\AcmeServiceProvider, App\Providers\AppServiceProvider
+app
+broadcasting
+users	users
+GET
+POST
+PUT
+PATCH
+DELETE
+OPTIONS
+HEAD
+bash
+fish
+zsh
+filter=	Filter which tests to run (phpunit)
+group=	Only run tests from the specified group(s) (phpunit)
+exclude-group=	Exclude tests from the specified group(s) (phpunit)
+testsuite=	Only run tests from the specified test suite (phpunit)
+CategoryController	for model Category
+InvoiceController	for model Invoice
+TeamPersonController	for model TeamPerson
+CategoryPolicy	for model Category
+InvoicePolicy	for model Invoice
+TeamPersonPolicy	for model TeamPerson
+UserPolicy	for model User
+InvoiceFactory	for model Invoice
+TeamPersonFactory	for model TeamPerson
+UserFactory	for model User
+CategorySeeder	for model Category
+InvoiceSeeder	for model Invoice
+TeamPersonSeeder	for model TeamPerson
+UserSeeder	for model User
+CategoryObserver	for model Category
+InvoiceObserver	for model Invoice
+TeamPersonObserver	for model TeamPerson
+UserObserver	for model User
+CategoryResource	for model Category
+CategoryCollection	for model Category
+InvoiceResource	for model Invoice
+InvoiceCollection	for model Invoice
+TeamPersonResource	for model TeamPerson
+TeamPersonCollection	for model TeamPerson
+UserResource	for model User
+UserCollection	for model User
+StoreCategoryRequest	for model Category
+UpdateCategoryRequest	for model Category
+StoreInvoiceRequest	for model Invoice
+UpdateInvoiceRequest	for model Invoice
+StoreTeamPersonRequest	for model TeamPerson
+UpdateTeamPersonRequest	for model TeamPerson
+StoreUserRequest	for model User
+UpdateUserRequest	for model User
+CategoryTest	for model Category
+InvoiceTest	for model Invoice
+TeamPersonTest	for model TeamPerson
+ProcessCategory	for model Category
+ProcessInvoice	for model Invoice
+ProcessTeamPerson	for model TeamPerson
+ProcessUser	for model User
+SendUserRegisteredNotification	for event UserRegistered

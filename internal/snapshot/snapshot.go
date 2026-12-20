@@ -45,7 +45,7 @@ const (
 
 const (
 	magicPrefix = "artisan-comp-snapshot-"
-	magic       = magicPrefix + "6"
+	magic       = magicPrefix + "7"
 	stamps      = 5
 	sections    = 9
 	fieldsLen   = 1 + 1 + stamps + sections

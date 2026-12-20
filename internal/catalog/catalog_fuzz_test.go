@@ -32,8 +32,8 @@ func encodable(c complete.Candidate) (complete.Candidate, bool) {
 func FuzzValues(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte, set uint8, value, description string) {
 		s := catalog.Set(set % numSets)
-		catalog.Counts(data)
-		existing := catalog.Values(data, s)
+		_, _ = catalog.Counts(data)
+		existing, _ := catalog.Values(data, s)
 		for _, c := range existing {
 			if strings.ContainsRune(c.Value+c.Description, snapshot.RecordSeparator) {
 				t.Fatalf(errFuzzBreak, data, s, c)
@@ -47,7 +47,7 @@ func FuzzValues(f *testing.F) {
 				want = append(want, kept)
 			}
 		}
-		if got := catalog.Values(c.Encode(), s); !slices.Equal(got, want) {
+		if got := decode(t, c.Encode(), s); !slices.Equal(got, want) {
 			t.Fatalf(errFuzzRoundTrip, c[s], s, got, want)
 		}
 	})

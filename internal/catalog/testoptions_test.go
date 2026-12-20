@@ -57,7 +57,7 @@ func TestOptionsOfTheInstalledTestRunners(t *testing.T) {
 	c[catalog.TestOptions] = values
 	golden.Check(t, filepath.Join(casefile.Dir, testOptionsGolden), string(c.Encode()))
 	var decoded strings.Builder
-	for _, o := range catalog.Options(catalog.Values(c.Encode(), catalog.TestOptions)) {
+	for _, o := range catalog.Options(decode(t, c.Encode(), catalog.TestOptions)) {
 		fmt.Fprintf(&decoded, optionFormat, o)
 	}
 	golden.Check(t, filepath.Join(casefile.Dir, testOptionsDecoded), decoded.String())

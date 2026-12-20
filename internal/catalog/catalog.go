@@ -2,6 +2,8 @@ package catalog
 
 import (
 	"bytes"
+	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/stubbedev/phpkit/token"
@@ -89,15 +91,6 @@ func (s Set) tag() string {
 		return s.suggestion().command
 	}
 	return tags[s]
-}
-
-func setOfTag(tag string) (Set, bool) {
-	for s := range numSets {
-		if s.tag() == tag {
-			return s, true
-		}
-	}
-	return 0, false
 }
 
 const (
@@ -253,80 +246,103 @@ func forName(command string, ref console.Ref) (Set, bool) {
 type Catalog [numSets][]complete.Candidate
 
 const (
-	header    = "# catalog\n"
-	separator = string(rune(snapshot.FieldSeparator))
-	newline   = string(rune(snapshot.RecordSeparator))
+	headerMark = "# catalog"
+	separator  = string(rune(snapshot.FieldSeparator))
+	newline    = string(rune(snapshot.RecordSeparator))
+
+	errIndex        = "reading the catalog index %q: %w"
+	errIndexLengths = "reading the catalog index %q: %d section lengths, want %d"
+	errIndexHeader  = "reading the catalog index: no line starting with %q"
+	errIndexTotal   = "reading the catalog index %q: sections span %d bytes, the body has %d"
 )
 
 func (c *Catalog) Encode() []byte {
-	var b strings.Builder
-	size := len(header)
+	var lengths [numSets]int
+	size := 0
 	for s := range numSets {
 		for _, v := range c[s] {
-			size += len(s.tag()) + len(v.Value) + len(v.Description) + 3
+			size += len(v.Value) + len(v.Description) + 2
 		}
 	}
-	b.Grow(size)
-	b.WriteString(header)
+	body := make([]byte, 0, size)
 	for s := range numSets {
+		start := len(body)
 		for _, v := range c[s] {
 			if strings.ContainsAny(v.Value, snapshot.FieldBreaks) || v.Value == token.TextNone {
 				continue
 			}
-			b.WriteString(s.tag())
-			b.WriteString(separator)
-			b.WriteString(v.Value)
+			body = append(body, v.Value...)
 			if v.Description != token.TextNone && !strings.ContainsAny(v.Description, snapshot.FieldBreaks) {
-				b.WriteString(separator)
-				b.WriteString(v.Description)
+				body = append(body, separator...)
+				body = append(body, v.Description...)
 			}
-			b.WriteString(newline)
+			body = append(body, newline...)
 		}
+		lengths[s] = len(body) - start
 	}
-	return []byte(b.String())
+	out := make([]byte, 0, len(headerMark)+len(lengths)*8+len(body))
+	out = append(out, headerMark...)
+	for _, n := range lengths {
+		out = append(out, textSpace...)
+		out = strconv.AppendInt(out, int64(n), 10)
+	}
+	out = append(out, newline...)
+	return append(out, body...)
 }
 
-func Values(data []byte, s Set) []complete.Candidate {
-	prefix := []byte(s.tag() + separator)
-	start := 0
-	for {
-		i := bytes.Index(data[start:], prefix)
-		if i < 0 {
-			return nil
-		}
-		start += i
-		if start == 0 || data[start-1] == newline[0] {
-			break
-		}
-		start++
+func sections(data []byte) ([numSets][]byte, error) {
+	var out [numSets][]byte
+	line, body, _ := bytes.Cut(data, []byte(newline))
+	lengths, ok := bytes.CutPrefix(line, []byte(headerMark))
+	if !ok {
+		return out, fmt.Errorf(errIndexHeader, headerMark)
 	}
-	end := start
-	for end < len(data) && bytes.HasPrefix(data[end:], prefix) {
-		next := bytes.IndexByte(data[end:], newline[0])
-		if next < 0 {
-			end = len(data)
-			break
-		}
-		end += next + 1
+	fields := bytes.Fields(lengths)
+	if len(fields) != len(out) {
+		return out, fmt.Errorf(errIndexLengths, line, len(fields), len(out))
 	}
-	block := string(data[start:end])
+	total := 0
+	for i, f := range fields {
+		n, err := strconv.ParseUint(string(f), 10, 31)
+		if err != nil {
+			return out, fmt.Errorf(errIndex, line, err)
+		}
+		end := total + int(n)
+		if end > len(body) {
+			return out, fmt.Errorf(errIndexTotal, line, end, len(body))
+		}
+		out[i], total = body[total:end:end], end
+	}
+	if total != len(body) {
+		return out, fmt.Errorf(errIndexTotal, line, total, len(body))
+	}
+	return out, nil
+}
+
+func Values(data []byte, s Set) ([]complete.Candidate, error) {
+	all, err := sections(data)
+	if err != nil || len(all[s]) == 0 {
+		return nil, err
+	}
+	block := string(all[s])
 	out := make([]complete.Candidate, 0, strings.Count(block, newline))
 	for line := range strings.SplitSeq(strings.TrimSuffix(block, newline), newline) {
-		value, description, _ := strings.Cut(line[len(prefix):], separator)
+		value, description, _ := strings.Cut(line, separator)
 		out = append(out, complete.Candidate{Value: value, Description: description})
 	}
-	return out
+	return out, nil
 }
 
-func Counts(data []byte) map[string]int {
+func Counts(data []byte) (map[string]int, error) {
+	all, err := sections(data)
+	if err != nil {
+		return nil, err
+	}
 	counts := map[string]int{}
-	for len(data) > 0 {
-		line, rest, _ := bytes.Cut(data, []byte(newline))
-		data = rest
-		tag, _, ok := bytes.Cut(line, []byte(separator))
-		if _, known := setOfTag(string(tag)); ok && known {
-			counts[string(tag)]++
+	for s, section := range all {
+		if n := bytes.Count(section, []byte(newline)); n > 0 {
+			counts[Set(s).tag()] = n
 		}
 	}
-	return counts
+	return counts, nil
 }

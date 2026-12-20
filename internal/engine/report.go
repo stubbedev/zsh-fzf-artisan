@@ -108,9 +108,12 @@ func (e *Engine) Doctor(cwd string, info DoctorInfo, w io.Writer) {
 	fmt.Fprintf(w, doctorDefinitions, age(snap.DefsAt), len(console.Decode(snap.Defs)), snap.Origin)
 	fmt.Fprintf(w, doctorValues, age(snap.ValuesAt), extract.Count(snap.Values))
 	fmt.Fprintf(w, doctorCatalog, age(snap.CatalogAt))
-	counts := catalog.Counts(snap.Catalog)
-	for _, tag := range slices.Sorted(maps.Keys(counts)) {
-		fmt.Fprintf(w, doctorCatalogTag, tag, counts[tag])
+	if snap.HasCatalog() {
+		counts, err := catalog.Counts(snap.Catalog)
+		s.warn(err)
+		for _, tag := range slices.Sorted(maps.Keys(counts)) {
+			fmt.Fprintf(w, doctorCatalogTag, tag, counts[tag])
+		}
 	}
 	fmt.Fprintf(w, doctorRuntime, age(snap.RuntimeAt), php.Count(snap.Runtime))
 	problems(w, snap.Runtime)
