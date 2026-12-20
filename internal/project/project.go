@@ -30,7 +30,6 @@ const (
 	EventsDir          = "app/Events"
 	BootstrapApp       = "bootstrap/app.php"
 	BootstrapProviders = "bootstrap/providers.php"
-	AppConfig          = "config/app.php"
 	ConsoleKernel      = "app/Console/Kernel.php"
 	EnvPrefix          = ".env."
 	phpunitXML         = "phpunit.xml"

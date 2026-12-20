@@ -50,14 +50,11 @@ const (
 	methodGet = "get"
 
 	paramShortcut = "shortcut"
-	paramMode     = "mode"
 
 	modeRequired       = "REQUIRED"
 	modeOptional       = "OPTIONAL"
 	modeIsArray        = "IS_ARRAY"
 	modeValueNone      = "VALUE_NONE"
-	modeValueRequired  = "VALUE_REQUIRED"
-	modeValueOptional  = "VALUE_OPTIONAL"
 	modeValueIsArray   = "VALUE_IS_ARRAY"
 	modeValueNegatable = "VALUE_NEGATABLE"
 	modeDeprecated     = "DEPRECATED"
@@ -67,7 +64,7 @@ const (
 var modeConstants = map[string]map[string]int{
 	console.ClassInputArgument: {modeRequired: argRequired, modeOptional: argOptional, modeIsArray: argIsArray},
 	console.ClassInputOption: {
-		modeValueNone: optValueNone, modeValueRequired: optValueRequired, modeValueOptional: optValueOptional,
+		modeValueNone: optValueNone, console.InputValueRequired: optValueRequired, console.InputValueOptional: optValueOptional,
 		modeValueIsArray: optIsArray, modeValueNegatable: optNegatable, modeDeprecated: optDeprecated, modeHidden: optHidden,
 	},
 }
@@ -299,7 +296,7 @@ func argumentFrom(p params) (console.Argument, bool) {
 	if !ok || name == token.TextNone {
 		return console.Argument{}, false
 	}
-	m, _ := mode(p.at(1, paramMode))
+	m, _ := mode(p.at(1, console.ParamMode))
 	desc, _ := p.text(p.at(2, propDescription))
 	return console.Argument{Name: name, Required: m&argRequired != 0, Array: m&argIsArray != 0, Description: console.Clean(desc)}, true
 }
@@ -319,7 +316,7 @@ func optionFrom(p params) ([]console.Option, bool) {
 			shortcuts = append(shortcuts, console.SplitShortcuts(s)...)
 		}
 	}
-	m, _ := mode(p.at(2, paramMode))
+	m, _ := mode(p.at(2, console.ParamMode))
 	if m&optHidden != 0 {
 		return nil, true
 	}
