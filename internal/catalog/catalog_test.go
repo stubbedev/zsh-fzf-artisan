@@ -5,7 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
@@ -26,6 +29,7 @@ const (
 	configRefCases = "config_ref.cases"
 	configKeyCases = "config_keys.cases"
 	tableCases     = "tables.cases"
+	ruleCases      = "rules.cases"
 	corruptIndex   = "corrupt_index.cases"
 	catalogGolden  = "catalog" + golden.Extension
 	refFields      = 3
@@ -36,7 +40,8 @@ const (
 	lateConfig     = "late"
 	lateSource     = "<?php return ['key' => 1];"
 	errKind        = "unknown kind %q"
-	errTable       = "TableOf(%q) = %q, want %q"
+	errTable       = "table of %q = %q, want %q"
+	errTableNamer  = "TableNamer(%s) = %v, %v, want %v and an error containing %q"
 	errBuildSet    = "BuildSet(%d) = %+v, want %+v from Build"
 	errAccepted    = "%s(%q) = %v, want an error for a corrupt index"
 	errCounts      = "Counts = %v, want %v from the values of each set"
@@ -46,7 +51,12 @@ const (
 
 func inputs(t *testing.T) catalog.Inputs {
 	t.Helper()
-	dir, err := filepath.Abs(projectDir)
+	return inputsAt(t, projectDir)
+}
+
+func inputsAt(t *testing.T, path string) catalog.Inputs {
+	t.Helper()
+	dir, err := filepath.Abs(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,9 +150,25 @@ func TestEncodedCatalog(t *testing.T) {
 func TestDefaultTableNames(t *testing.T) {
 	t.Parallel()
 
+	table, ok, err := catalog.TableNamer(inputs(t))
+	if !ok || err != nil {
+		t.Fatalf(errTableNamer, projectDir, ok, err, true, token.TextNone)
+	}
 	for _, c := range casefile.Fixed(t, tableCases, 2) {
-		if got := catalog.TableOf(c[0]); got != c[1] {
+		if got := table(c[0]); got != c[1] {
 			t.Errorf(errTable, c[0], got, c[1])
+		}
+	}
+}
+
+func TestPluralisationRules(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range casefile.Fixed(t, ruleCases, 3) {
+		_, ok, err := catalog.TableNamer(inputsAt(t, filepath.Join(casefile.Dir, c[0])))
+		want, wantErr := casefile.Bool(t, c[1]), c[2]
+		if ok != want || (err == nil) != (wantErr == token.TextNone) || err != nil && !strings.Contains(err.Error(), wantErr) {
+			t.Errorf(errTableNamer, c[0], ok, err, want, wantErr)
 		}
 	}
 }

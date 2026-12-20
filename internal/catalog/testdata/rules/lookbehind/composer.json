@@ -1,0 +1,1 @@
+{"autoload": {"psr-4": {"Doctrine\\Inflector\\": "src/", "Illuminate\\": "src/"}}}

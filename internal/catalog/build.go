@@ -41,6 +41,7 @@ const (
 	memoProviders
 	memoFormats
 	memoTestOptions
+	memoRules
 )
 
 var ignoredEnvs = []string{envExample, envBackup, envBak, envDist}
@@ -157,7 +158,7 @@ func two(first, second Set, build func(b *builder, in Inputs) ([]complete.Candid
 
 func sources() []source {
 	return []source{
-		described(Models, func(b *builder, in Inputs) []complete.Candidate { return b.models(in.Project) }),
+		described(Models, func(b *builder, in Inputs) []complete.Candidate { return b.models(in) }),
 		described(Seeders, func(_ *builder, in Inputs) []complete.Candidate {
 			return candidates(classFiles(in.Walker, in.Project, project.SeedersDir))
 		}),
@@ -269,9 +270,10 @@ func classFiles(w *walk.Walker, p project.Project, dir string) map[string]string
 	return files
 }
 
-func counted(n int, noun string) string {
-	if n != 1 {
-		noun = plural(noun)
+func counted(n int, singular, plural string) string {
+	noun := plural
+	if n == 1 {
+		noun = singular
 	}
 	return strconv.Itoa(n) + textSpace + noun
 }

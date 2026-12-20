@@ -1,171 +1,227 @@
 package catalog
 
 import (
+	"fmt"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/stubbedev/phpkit/token"
 )
 
 const (
-	pluralS = "s"
+	caseInsensitive  = "(?i)"
+	wholeWordOpen    = "^(?:"
+	wholeWordClose   = ")$"
+	alternation      = "|"
+	patternDelimiter = string(rune(token.CharSlash))
+	braceOpen        = string(rune(token.CharLeftBrace))
+	braceClose       = string(rune(token.CharRightBrace))
 
-	singularPerson = "person"
-	pluralPerson   = "people"
-	singularHuman  = "human"
-	pluralHuman    = "humans"
-	singularMan    = "man"
-	pluralMan      = "men"
-	singularChild  = "child"
-	pluralChild    = "children"
-	singularFoot   = "foot"
-	pluralFoot     = "feet"
-	singularTooth  = "tooth"
-	pluralTooth    = "teeth"
-	singularGoose  = "goose"
-	pluralGoose    = "geese"
-	singularMouse  = "mouse"
-	pluralMouse    = "mice"
-	singularQuiz   = "quiz"
-	pluralQuiz     = "quizzes"
-	singularMatrix = "matrix"
-	pluralMatrix   = "matrices"
-	singularVertex = "vertex"
-	pluralVertex   = "vertices"
-	singularIndex  = "index"
-	pluralIndex    = "indices"
-	singularX      = "x"
-	pluralX        = "xes"
-	singularCh     = "ch"
-	pluralCh       = "ches"
-	singularSs     = "ss"
-	pluralSs       = "sses"
-	singularSh     = "sh"
-	pluralSh       = "shes"
-	singularAy     = "ay"
-	pluralAy       = "ays"
-	singularEy     = "ey"
-	pluralEy       = "eys"
-	singularOy     = "oy"
-	pluralOy       = "oys"
-	singularUy     = "uy"
-	pluralUy       = "uys"
-	singularY      = "y"
-	pluralY        = "ies"
-	singularFfe    = "ffe"
-	pluralFfe      = "ffes"
-	singularFe     = "fe"
-	pluralFe       = "ves"
-	singularLf     = "lf"
-	pluralLf       = "lves"
-	singularRf     = "rf"
-	pluralRf       = "rves"
-	singularSis    = "sis"
-	pluralSis      = "ses"
-	singularTum    = "tum"
-	pluralTum      = "ta"
-	singularIum    = "ium"
-	pluralIum      = "ia"
-	singularUs     = "us"
-	pluralUs       = "uses"
+	highestBMPRune    = 0xFFFF
+	asciiCaseDistance = token.CharLowerA - token.CharUpperA
 
-	uncountableAudio       = "audio"
-	uncountableCattle      = "cattle"
-	uncountableData        = "data"
-	uncountableDeer        = "deer"
-	uncountableEquipment   = "equipment"
-	uncountableFeedback    = "feedback"
-	uncountableFish        = "fish"
-	uncountableHardware    = "hardware"
-	uncountableInformation = "information"
-	uncountableKin         = "kin"
-	uncountableMetadata    = "metadata"
-	uncountableMoney       = "money"
-	uncountableNews        = "news"
-	uncountablePolice      = "police"
-	uncountableRecommended = "recommended"
-	uncountableRelated     = "related"
-	uncountableSeries      = "series"
-	uncountableSheep       = "sheep"
-	uncountableSoftware    = "software"
-	uncountableSpecies     = "species"
-	uncountableTraffic     = "traffic"
+	errDelimited = "reading the pluralisation rules: pattern %q carries its own delimiters"
+	errPattern   = "compiling the pluralisation pattern %q: %w"
 )
 
-var (
-	uncountables = []string{
-		uncountableAudio, uncountableCattle, uncountableData, uncountableDeer, uncountableEquipment, uncountableFeedback,
-		uncountableFish, uncountableHardware, uncountableInformation, uncountableKin, uncountableMetadata, uncountableMoney,
-		uncountableNews, uncountablePolice, uncountableRecommended, uncountableRelated, uncountableSeries, uncountableSheep,
-		uncountableSoftware, uncountableSpecies, uncountableTraffic,
-	}
-	pluralSuffixes = []struct{ singular, plural string }{
-		{singularPerson, pluralPerson},
-		{singularHuman, pluralHuman},
-		{singularMan, pluralMan},
-		{singularChild, pluralChild},
-		{singularFoot, pluralFoot},
-		{singularTooth, pluralTooth},
-		{singularGoose, pluralGoose},
-		{singularMouse, pluralMouse},
-		{singularQuiz, pluralQuiz},
-		{singularMatrix, pluralMatrix},
-		{singularVertex, pluralVertex},
-		{singularIndex, pluralIndex},
-		{singularX, pluralX},
-		{singularCh, pluralCh},
-		{singularSs, pluralSs},
-		{singularSh, pluralSh},
-		{singularAy, pluralAy},
-		{singularEy, pluralEy},
-		{singularOy, pluralOy},
-		{singularUy, pluralUy},
-		{singularY, pluralY},
-		{singularFfe, pluralFfe},
-		{singularFe, pluralFe},
-		{singularLf, pluralLf},
-		{singularRf, pluralRf},
-		{singularSis, pluralSis},
-		{singularTum, pluralTum},
-		{singularIum, pluralIum},
-		{singularUs, pluralUs},
-		{pluralS, pluralS},
-	}
-)
+type transformation struct {
+	pattern     *regexp.Regexp
+	replacement string
+}
 
-func tableOf(class string) string {
-	snake := snakeCase(class)
-	head, last := token.TextNone, snake
-	if i := strings.LastIndexByte(snake, token.CharUnderscore); i >= 0 {
-		head, last = snake[:i+1], snake[i+1:]
+type rulesetInflector struct {
+	uninflected *regexp.Regexp
+	irregular   map[string]string
+	regular     []transformation
+}
+
+type pluralizer struct {
+	uncountable []string
+	inflector   rulesetInflector
+}
+
+func newPluralizer(t ruleTables) (pluralizer, error) {
+	regular := make([]transformation, len(t[regularRules]))
+	for i, rule := range t[regularRules] {
+		if strings.HasPrefix(rule[0], patternDelimiter) {
+			return pluralizer{}, fmt.Errorf(errDelimited, rule[0])
+		}
+		pattern, err := compile(caseInsensitive + rule[0])
+		if err != nil {
+			return pluralizer{}, err
+		}
+		regular[i] = transformation{pattern, expandable(rule[1])}
 	}
-	return head + plural(last)
+	uninflected := make([]string, len(t[uninflectedRules]))
+	for i, item := range t[uninflectedRules] {
+		uninflected[i] = item[0]
+	}
+	whole, err := compile(caseInsensitive + wholeWordOpen + strings.Join(uninflected, alternation) + wholeWordClose)
+	if err != nil {
+		return pluralizer{}, err
+	}
+	irregular := make(map[string]string, len(t[irregularRules]))
+	for _, pair := range t[irregularRules] {
+		irregular[pair[0]] = pair[1]
+	}
+	uncountable := make([]string, len(t[uncountableRules]))
+	for i, item := range t[uncountableRules] {
+		uncountable[i] = item[0]
+	}
+	return pluralizer{uncountable, rulesetInflector{whole, irregular, regular}}, nil
+}
+
+func compile(pattern string) (*regexp.Regexp, error) {
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, fmt.Errorf(errPattern, pattern, err)
+	}
+	return re, nil
+}
+
+func expandable(php string) string {
+	var b strings.Builder
+	b.Grow(len(php))
+	for i := 0; i < len(php); i++ {
+		c := php[i]
+		if c != token.CharBackslash && c != token.CharDollar {
+			b.WriteByte(c)
+			continue
+		}
+		group, width := digits(php[i+1:])
+		if width == 0 && c == token.CharDollar {
+			group, width = bracedDigits(php[i+1:])
+		}
+		if width == 0 {
+			if c == token.CharDollar {
+				b.WriteByte(c)
+			}
+			b.WriteByte(c)
+			continue
+		}
+		b.WriteString(token.TextDollarOpenCurlyBraces)
+		b.WriteString(group)
+		b.WriteByte(token.CharRightBrace)
+		i += width
+	}
+	return b.String()
+}
+
+func bracedDigits(s string) (string, int) {
+	inner, ok := strings.CutPrefix(s, braceOpen)
+	if !ok {
+		return token.TextNone, 0
+	}
+	group, width := digits(inner)
+	if width == 0 || !strings.HasPrefix(inner[width:], braceClose) {
+		return token.TextNone, 0
+	}
+	return group, width + len(braceOpen) + len(braceClose)
+}
+
+func digits(s string) (string, int) {
+	n := 0
+	for n < len(s) && n < 2 && token.IsDigit(s[n]) {
+		n++
+	}
+	return s[:n], n
+}
+
+func (r rulesetInflector) inflect(word string) string {
+	if word == token.TextNone || r.uninflected.MatchString(word) {
+		return word
+	}
+	lower := token.ToLowerASCII(word)
+	if to, ok := r.irregular[lower]; ok {
+		if lower[0] != word[0] {
+			to = string(upperASCII(to[0])) + to[1:]
+		}
+		if to != word {
+			return to
+		}
+	}
+	for _, t := range r.regular {
+		if t.pattern.MatchString(word) {
+			return t.pattern.ReplaceAllString(word, t.replacement)
+		}
+	}
+	return word
+}
+
+func (p pluralizer) plural(word string) string {
+	if slices.Contains(p.uncountable, token.ToLowerASCII(word)) || !endsInWordRune(word) {
+		return word
+	}
+	return matchCase(p.inflector.inflect(word), word)
+}
+
+func (p pluralizer) pluralStudly(studly string) string {
+	last := lastStudlyWord(studly)
+	return studly[:last] + p.plural(studly[last:])
+}
+
+func (p pluralizer) table(class string) string {
+	return snakeCase(p.pluralStudly(class))
+}
+
+func lastStudlyWord(studly string) int {
+	for i := len(studly) - 1; i > 0; i-- {
+		if isUpperASCII(studly[i]) {
+			return i
+		}
+	}
+	return 0
+}
+
+func endsInWordRune(word string) bool {
+	r, size := utf8.DecodeLastRuneInString(word)
+	if r < utf8.RuneSelf {
+		c := word[len(word)-1]
+		return token.IsDigit(c) || isUpperASCII(c) || isLowerASCII(c)
+	}
+	return size > 1 && r <= highestBMPRune
+}
+
+func matchCase(value, comparison string) string {
+	switch comparison {
+	case strings.ToLower(comparison):
+		return strings.ToLower(value)
+	case strings.ToUpper(comparison):
+		return strings.ToUpper(value)
+	case ucfirst(comparison):
+		return ucfirst(value)
+	}
+	return value
+}
+
+func ucfirst(s string) string {
+	if s == token.TextNone {
+		return s
+	}
+	return string(upperASCII(s[0])) + s[1:]
+}
+
+func isUpperASCII(c byte) bool { return c >= token.CharUpperA && c <= token.CharUpperZ }
+
+func isLowerASCII(c byte) bool { return c >= token.CharLowerA && c <= token.CharLowerZ }
+
+func upperASCII(c byte) byte {
+	if isLowerASCII(c) {
+		return c - asciiCaseDistance
+	}
+	return c
 }
 
 func snakeCase(studly string) string {
 	var b strings.Builder
 	b.Grow(len(studly) + len(studly)/4)
 	for i := range len(studly) {
-		c := studly[i]
-		if c >= token.CharUpperA && c <= token.CharUpperZ {
-			if i > 0 {
-				b.WriteByte(token.CharUnderscore)
-			}
-			c = token.LowerASCII(c)
+		if i > 0 && isUpperASCII(studly[i]) {
+			b.WriteByte(token.CharUnderscore)
 		}
-		b.WriteByte(c)
+		b.WriteByte(studly[i])
 	}
-	return b.String()
-}
-
-func plural(word string) string {
-	if word == token.TextNone || slices.Contains(uncountables, word) {
-		return word
-	}
-	for _, s := range pluralSuffixes {
-		if stem, ok := strings.CutSuffix(word, s.singular); ok {
-			return stem + s.plural
-		}
-	}
-	return word + pluralS
+	return strings.ToLower(b.String())
 }

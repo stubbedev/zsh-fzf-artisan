@@ -38,7 +38,9 @@ const (
 	pestIn           = "in"
 	descriptionParam = "description"
 	nounTest         = "test"
+	nounTests        = "tests"
 	nounFile         = "file"
+	nounFiles        = "files"
 )
 
 type declaredTest struct {
@@ -170,7 +172,7 @@ func (b *builder) testNamesAndGroups(p project.Project) ([]complete.Candidate, [
 		}
 		description := first.file
 		if n > 1 {
-			description = counted(n, nounFile)
+			description = counted(n, nounFile, nounFiles)
 		}
 		tests = append(tests, complete.Candidate{Value: first.name, Description: description})
 		declared = declared[n:]
@@ -179,7 +181,7 @@ func (b *builder) testNamesAndGroups(p project.Project) ([]complete.Candidate, [
 	for _, group := range slices.Sorted(maps.Keys(counts)) {
 		c := complete.Candidate{Value: group}
 		if n := counts[group]; n > 0 {
-			c.Description = counted(n, nounTest)
+			c.Description = counted(n, nounTest, nounTests)
 		}
 		groups = append(groups, c)
 	}

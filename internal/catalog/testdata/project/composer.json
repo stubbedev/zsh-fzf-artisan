@@ -1,1 +1,1 @@
-{"autoload": {"psr-4": {"App\\": "app/", "Acme\\Pkg\\": "vendor/acme/pkg/src/"}}}
+{"autoload": {"psr-4": {"App\\": "app/", "Acme\\Pkg\\": "vendor/acme/pkg/src/", "Doctrine\\Inflector\\": "vendor/doctrine/inflector/src/", "Illuminate\\": "vendor/laravel/framework/src/Illuminate/"}}}

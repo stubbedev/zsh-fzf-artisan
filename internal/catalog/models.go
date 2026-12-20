@@ -57,24 +57,30 @@ func readModels(dec *cache.Decoder) []namedModel {
 	return models
 }
 
-func (b *builder) models(p project.Project) []complete.Candidate {
+func (b *builder) models(in Inputs) []complete.Candidate {
 	classes := map[string]modelClass{}
-	for _, file := range memoized(b, memoModels, b.walker.Tree(p.Path(project.ModelsDir)).Files(), modelCodec) {
+	for _, file := range memoized(b, memoModels, b.walker.Tree(in.Project.Path(project.ModelsDir)).Files(), modelCodec) {
 		for _, m := range file.facts {
 			classes[m.name] = m.modelClass
 		}
 	}
+	plurals, derives := b.pluralizer(in)
 	tables := map[string]string{}
 	for _, name := range slices.Sorted(maps.Keys(classes)) {
 		short := lexer.LastSegment(name)
-		if _, seen := tables[short]; classes[name].concrete && !seen {
-			tables[short] = tableFor(classes, name)
+		if _, seen := tables[short]; !classes[name].concrete || seen {
+			continue
 		}
+		table, declared := declaredTable(classes, name)
+		if !declared && derives {
+			table = plurals.table(short)
+		}
+		tables[short] = table
 	}
 	return candidates(tables)
 }
 
-func tableFor(classes map[string]modelClass, name string) string {
+func declaredTable(classes map[string]modelClass, name string) (string, bool) {
 	class := name
 	for range len(classes) {
 		c, ok := classes[class]
@@ -82,9 +88,9 @@ func tableFor(classes map[string]modelClass, name string) string {
 			break
 		}
 		if c.table != token.TextNone {
-			return c.table
+			return c.table, true
 		}
 		class = c.extends
 	}
-	return tableOf(lexer.LastSegment(name))
+	return token.TextNone, false
 }

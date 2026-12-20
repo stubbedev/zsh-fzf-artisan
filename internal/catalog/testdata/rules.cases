@@ -1,0 +1,5 @@
+# project under testdata   derives table names   error contains
+project                    true                  ""
+rules/none                 false                 ""
+rules/partial              false                 `Illuminate\Support\Pluralizer::uncountable not found`
+rules/lookbehind           false                 `compiling the pluralisation pattern "(?i)(?<!regatt)a$"`

@@ -1,5 +1,6 @@
 {"packages": [
  {"name": "acme/pkg", "install-path": "../acme/pkg", "extra": {"laravel": {"providers": ["Acme\\Pkg\\AcmeServiceProvider"]}}},
+ {"name": "doctrine/inflector", "install-path": "../doctrine/inflector"},
  {"name": "laravel/framework", "install-path": "../laravel/framework"},
  {"name": "symfony/console", "install-path": "../symfony/console"}
 ]}
