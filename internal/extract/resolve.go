@@ -28,34 +28,86 @@ const (
 	paramName   = "name"
 	strFacade   = "Str"
 
-	fnArrayKeys   = "array_keys"
-	fnArrayFlip   = "array_flip"
-	fnArrayMerge  = "array_merge"
-	fnArrayColumn = "array_column"
-	fnArrayMap    = "array_map"
-	fnExplode     = "explode"
+	fnArrayKeys    = "array_keys"
+	fnArrayFlip    = "array_flip"
+	fnArrayMerge   = "array_merge"
+	fnArrayColumn  = "array_column"
+	fnArrayMap     = "array_map"
+	fnExplode      = "explode"
+	fnArrayFilter  = "array_filter"
+	fnArrayValues  = "array_values"
+	fnArrayUnique  = "array_unique"
+	fnArrayReverse = "array_reverse"
+	fnLtrim        = "ltrim"
+	fnRtrim        = "rtrim"
+	fnMbStrToLower = "mb_strtolower"
+	fnMbStrToUpper = "mb_strtoupper"
+	fnStrval       = "strval"
+	fnStr          = "str"
+	fnCollect      = "collect"
+	fnPregSplit    = "preg_split"
+	fnStrGetCsv    = "str_getcsv"
+
+	methodLower        = "lower"
+	methodUpper        = "upper"
+	methodTrim         = "trim"
+	methodLtrim        = "ltrim"
+	methodRtrim        = "rtrim"
+	methodSquish       = "squish"
+	methodToString     = "tostring"
+	methodValue        = "value"
+	methodExplode      = "explode"
+	methodSplit        = "split"
+	methodMap          = "map"
+	methodFilter       = "filter"
+	methodReject       = "reject"
+	methodUnique       = "unique"
+	methodValues       = "values"
+	methodAll          = "all"
+	methodToArray      = "toarray"
+	methodEach         = "each"
+	methodOf           = "of"
+	methodUcfirst      = "ucfirst"
+	methodLcfirst      = "lcfirst"
+	methodSort         = "sort"
+	methodSortDesc     = "sortdesc"
+	methodPluck        = "pluck"
+	methodKeys         = "keys"
+	methodMerge        = "merge"
+	methodGetArguments = "getarguments"
+	methodGetOptions   = "getoptions"
+
+	paramValue     = "value"
+	paramValues    = "values"
+	paramArray     = "array"
+	paramType      = "type"
+	paramCallback  = "callback"
+	paramColumnKey = "column_key"
+	paramSeparator = "separator"
+
+	guardKeys = token.TextDoubleColon + "keys" + token.TextDoubleColon
 )
 
 var passthroughFunctions = map[string]int{
-	"trim": 0, "ltrim": 0, "rtrim": 0, "strtolower": 0, "strtoupper": 0, "mb_strtolower": 0,
-	"mb_strtoupper": 0, "strval": 0, "ucfirst": 0, "lcfirst": 0, "str": 0, "collect": 0,
-	"explode": 1, "preg_split": 1, "array_map": 1, "array_filter": 0, "array_values": 0,
-	"array_unique": 0, "array_reverse": 0, "str_getcsv": 0,
+	phpsrc.FnTrim: 0, fnLtrim: 0, fnRtrim: 0, phpsrc.FnStrToLower: 0, phpsrc.FnStrToUpper: 0, fnMbStrToLower: 0,
+	fnMbStrToUpper: 0, fnStrval: 0, phpsrc.FnUcfirst: 0, phpsrc.FnLcfirst: 0, fnStr: 0, fnCollect: 0,
+	fnExplode: 1, fnPregSplit: 1, fnArrayMap: 1, fnArrayFilter: 0, fnArrayValues: 0,
+	fnArrayUnique: 0, fnArrayReverse: 0, fnStrGetCsv: 0,
 }
 
 var passthroughMethods = map[string]bool{
-	"lower": true, "upper": true, "trim": true, "ltrim": true, "rtrim": true, "squish": true,
-	"tostring": true, "value": true, "explode": true, "split": true, "map": true, "filter": true,
-	"reject": true, "unique": true, "values": true, "all": true, "toarray": true, "each": true,
+	methodLower: true, methodUpper: true, methodTrim: true, methodLtrim: true, methodRtrim: true, methodSquish: true,
+	methodToString: true, methodValue: true, methodExplode: true, methodSplit: true, methodMap: true, methodFilter: true,
+	methodReject: true, methodUnique: true, methodValues: true, methodAll: true, methodToArray: true, methodEach: true,
 }
 
 var passthroughStatic = map[string]bool{
-	"lower": true, "upper": true, "trim": true, "squish": true, "of": true, "ucfirst": true, "lcfirst": true,
+	methodLower: true, methodUpper: true, methodTrim: true, methodSquish: true, methodOf: true, methodUcfirst: true, methodLcfirst: true,
 }
 
 var identityChain = map[string]bool{
-	"toarray": true, "all": true, "values": true, "unique": true, "sort": true, "sortdesc": true,
-	"collect": true, "array_values": true, "array_unique": true, "array_filter": true, "array_reverse": true,
+	methodToArray: true, methodAll: true, methodValues: true, methodUnique: true, methodSort: true, methodSortDesc: true,
+	fnCollect: true, fnArrayValues: true, fnArrayUnique: true, fnArrayFilter: true, fnArrayReverse: true,
 }
 
 func lower(s string) string { return strings.ToLower(s) }
@@ -70,7 +122,7 @@ func (a *analysis) ref(e ast.Expr) (console.Ref, bool) {
 		switch name {
 		case methodArgument, methodGetArgument:
 			kind = console.KindArgument
-		case methodOption, methodGetOption:
+		case methodOption, console.GetOptionCall:
 			kind = console.KindOption
 		default:
 			if passthroughMethods[name] {
@@ -86,11 +138,11 @@ func (a *analysis) ref(e ast.Expr) (console.Ref, bool) {
 			param = paramKey
 		}
 		value, ok := f.String(f.Arg(call.Args(), 0, param))
-		return console.Ref{Kind: kind, Name: value}, ok && value != ""
+		return console.Ref{Kind: kind, Name: value}, ok && value != token.TextNone
 	case ast.KindStaticCall:
 		call := ast.Narrow[ast.StaticCall](e)
 		if phpsrc.ShortName(f.Class(call.Class())) == strFacade && passthroughStatic[lower(f.Identifier(call.Name()))] {
-			return a.ref(f.Arg(call.Args(), 0, propValue))
+			return a.ref(f.Arg(call.Args(), 0, paramValue))
 		}
 	case ast.KindVariable:
 		if b, ok := a.lookup(f.Text(e.Node())); ok && b.hasRef {
@@ -119,7 +171,7 @@ func (a *analysis) ref(e ast.Expr) (console.Ref, bool) {
 	case ast.KindCall:
 		call := ast.Narrow[ast.Call](e)
 		if i, ok := passthroughFunctions[f.Function(call)]; ok {
-			return a.ref(f.Arg(call.Args(), i, ""))
+			return a.ref(f.Arg(call.Args(), i, token.TextNone))
 		}
 	case ast.KindArrayDimFetch:
 		dim := ast.Narrow[ast.ArrayDimFetch](e)
@@ -128,14 +180,14 @@ func (a *analysis) ref(e ast.Expr) (console.Ref, bool) {
 			return console.Ref{}, false
 		}
 		name, ok := f.String(dim.Dim())
-		return console.Ref{Kind: kind, Name: name}, ok && name != ""
+		return console.Ref{Kind: kind, Name: name}, ok && name != token.TextNone
 	}
 	return console.Ref{}, false
 }
 
 var allMethods = map[string]console.Kind{
-	methodArgument: console.KindArgument, methodArguments: console.KindArgument, "getarguments": console.KindArgument,
-	methodOption: console.KindOption, methodOptions: console.KindOption, "getoptions": console.KindOption,
+	methodArgument: console.KindArgument, methodArguments: console.KindArgument, methodGetArguments: console.KindArgument,
+	methodOption: console.KindOption, methodOptions: console.KindOption, methodGetOptions: console.KindOption,
 }
 
 func (a *analysis) allOf(e ast.Expr) (console.Kind, bool) {
@@ -163,12 +215,12 @@ func (a *analysis) allOf(e ast.Expr) (console.Kind, bool) {
 func (a *analysis) classOf(c ctx, class ast.Expr) (ctx, bool) {
 	name := c.file.Class(class)
 	switch name {
-	case "":
+	case token.TextNone:
 		return ctx{}, false
 	case phpsrc.Self, phpsrc.Static:
 		return ctx{file: c.file, class: c.class, hasClass: c.hasClass, local: c.local}, c.hasClass
 	case phpsrc.Parent:
-		if !c.hasClass || c.class.Extends == "" {
+		if !c.hasClass || c.class.Extends == token.TextNone {
 			return ctx{}, false
 		}
 		name = c.class.Extends
@@ -189,7 +241,7 @@ func (a *analysis) classNamed(from *phpsrc.File, fqn string) (ctx, bool) {
 
 func (a *analysis) lineage(c ctx, visit func(ctx) bool) {
 	for range maxLineage {
-		if !c.hasClass || !visit(c) || c.class.Extends == "" {
+		if !c.hasClass || !visit(c) || c.class.Extends == token.TextNone {
 			return
 		}
 		next, ok := a.classNamed(c.file, c.class.Extends)
@@ -256,7 +308,7 @@ func (a *analysis) guarded(key string, eval func() []string) []string {
 }
 
 func (a *analysis) methodValues(c ctx, method string, eval func(ctx, ast.Expr) []string) []string {
-	return a.guarded(c.file.Path+"::"+c.class.Name+"::"+method, func() []string {
+	return a.guarded(c.file.Path+token.TextDoubleColon+c.class.Name+token.TextDoubleColon+method, func() []string {
 		exprs, at := a.returns(c, method)
 		var out []string
 		for _, e := range exprs {
@@ -306,7 +358,7 @@ func (a *analysis) scalars(c ctx, e ast.Expr) []string {
 		if !ok {
 			return nil
 		}
-		return a.guarded(at.file.Path+"::"+name, func() []string { return a.strings(at, value) })
+		return a.guarded(at.file.Path+token.TextDoubleColon+name, func() []string { return a.strings(at, value) })
 	case ast.KindPropertyFetch:
 		fetch := ast.Narrow[ast.PropertyFetch](e)
 		ec, ok := a.enumCase(c, fetch.Object())
@@ -393,23 +445,23 @@ func (a *analysis) enumChain(c ctx, e ast.Expr, field enumField) []string {
 		fn := f.Function(call)
 		switch {
 		case fn == fnArrayColumn:
-			column, _ := f.String(f.Arg(call.Args(), 1, "column_key"))
-			return a.enumChain(c, f.Arg(call.Args(), 0, "array"), fieldOf(column, field))
+			column, _ := f.String(f.Arg(call.Args(), 1, paramColumnKey))
+			return a.enumChain(c, f.Arg(call.Args(), 0, paramArray), fieldOf(column, field))
 		case fn == fnArrayMap:
-			return a.enumChain(c, f.Arg(call.Args(), 1, "array"), a.callbackField(c, f.Arg(call.Args(), 0, "callback"), field))
+			return a.enumChain(c, f.Arg(call.Args(), 1, paramArray), a.callbackField(c, f.Arg(call.Args(), 0, paramCallback), field))
 		case identityChain[fn]:
-			return a.enumChain(c, f.Arg(call.Args(), 0, ""), field)
+			return a.enumChain(c, f.Arg(call.Args(), 0, token.TextNone), field)
 		}
 	case ast.KindMethodCall:
 		call := ast.Narrow[ast.MethodCall](e)
 		switch name := lower(f.Identifier(call.Name())); {
 		case identityChain[name]:
 			return a.enumChain(c, call.Object(), field)
-		case name == "pluck":
-			column, _ := f.String(f.Arg(call.Args(), 0, ""))
+		case name == methodPluck:
+			column, _ := f.String(f.Arg(call.Args(), 0, token.TextNone))
 			return a.enumChain(c, call.Object(), fieldOf(column, fieldValue))
-		case name == "map":
-			return a.enumChain(c, call.Object(), a.callbackField(c, f.Arg(call.Args(), 0, ""), field))
+		case name == methodMap:
+			return a.enumChain(c, call.Object(), a.callbackField(c, f.Arg(call.Args(), 0, token.TextNone), field))
 		}
 	}
 	return nil
@@ -444,7 +496,7 @@ func (a *analysis) strings(c ctx, e ast.Expr) []string {
 			if !ok {
 				return nil
 			}
-			return a.guarded(at.file.Path+"::$"+f.Identifier(fetch.Name()), func() []string { return a.strings(at, value) })
+			return a.guarded(at.file.Path+token.TextDoubleColon+phpsrc.VariablePrefix+f.Identifier(fetch.Name()), func() []string { return a.strings(at, value) })
 		}
 	case ast.KindStaticPropertyFetch:
 		fetch := ast.Narrow[ast.StaticPropertyFetch](e)
@@ -457,7 +509,7 @@ func (a *analysis) strings(c ctx, e ast.Expr) []string {
 		if !ok {
 			return nil
 		}
-		return a.guarded(at.file.Path+"::$"+name, func() []string { return a.strings(at, value) })
+		return a.guarded(at.file.Path+token.TextDoubleColon+phpsrc.VariablePrefix+name, func() []string { return a.strings(at, value) })
 	case ast.KindArrowFunction:
 		return a.strings(c, ast.Narrow[ast.ArrowFunction](e).Body())
 	case ast.KindClosure:
@@ -473,9 +525,9 @@ func (a *analysis) strings(c ctx, e ast.Expr) []string {
 		call := ast.Narrow[ast.Call](e)
 		switch fn := f.Function(call); {
 		case fn == fnArrayKeys:
-			return a.keys(c, f.Arg(call.Args(), 0, "array"))
+			return a.keys(c, f.Arg(call.Args(), 0, paramArray))
 		case fn == fnArrayFlip:
-			return a.keys(c, f.Arg(call.Args(), 0, "array"))
+			return a.keys(c, f.Arg(call.Args(), 0, paramArray))
 		case fn == fnArrayMerge:
 			var out []string
 			for _, arg := range phpsrc.Args(call.Args()) {
@@ -483,14 +535,14 @@ func (a *analysis) strings(c ctx, e ast.Expr) []string {
 			}
 			return out
 		case fn == fnExplode:
-			sep, ok1 := f.String(f.Arg(call.Args(), 0, "separator"))
-			list, ok2 := f.String(f.Arg(call.Args(), 1, "string"))
-			if !ok1 || !ok2 || sep == "" {
+			sep, ok1 := f.String(f.Arg(call.Args(), 0, paramSeparator))
+			list, ok2 := f.String(f.Arg(call.Args(), 1, phpsrc.ParamString))
+			if !ok1 || !ok2 || sep == token.TextNone {
 				return nil
 			}
 			return strings.Split(list, sep)
 		case identityChain[fn]:
-			return a.strings(c, f.Arg(call.Args(), 0, ""))
+			return a.strings(c, f.Arg(call.Args(), 0, token.TextNone))
 		}
 	case ast.KindStaticCall:
 		if v := a.enumChain(c, e, fieldValue); len(v) > 0 {
@@ -511,10 +563,10 @@ func (a *analysis) strings(c ctx, e ast.Expr) []string {
 		switch {
 		case identityChain[name]:
 			return a.strings(c, call.Object())
-		case name == "keys":
+		case name == methodKeys:
 			return a.keys(c, call.Object())
-		case name == "merge":
-			return append(a.strings(c, call.Object()), a.strings(c, f.Arg(call.Args(), 0, ""))...)
+		case name == methodMerge:
+			return append(a.strings(c, call.Object()), a.strings(c, f.Arg(call.Args(), 0, token.TextNone))...)
 		case f.IsThis(call.Object()) && c.hasClass:
 			return a.methodValues(c, f.Identifier(call.Name()), a.strings)
 		}
@@ -555,7 +607,7 @@ func (a *analysis) keys(c ctx, e ast.Expr) []string {
 		if !ok {
 			return nil
 		}
-		return a.guarded(at.file.Path+"::keys::"+name, func() []string { return a.keys(at, value) })
+		return a.guarded(at.file.Path+guardKeys+name, func() []string { return a.keys(at, value) })
 	case ast.KindPropertyFetch:
 		fetch := ast.Narrow[ast.PropertyFetch](e)
 		if !f.IsThis(fetch.Object()) {
@@ -566,7 +618,7 @@ func (a *analysis) keys(c ctx, e ast.Expr) []string {
 		if !ok {
 			return nil
 		}
-		return a.guarded(at.file.Path+"::keys::$"+name, func() []string { return a.keys(at, value) })
+		return a.guarded(at.file.Path+guardKeys+phpsrc.VariablePrefix+name, func() []string { return a.keys(at, value) })
 	case ast.KindStaticPropertyFetch:
 		fetch := ast.Narrow[ast.StaticPropertyFetch](e)
 		owner, ok := a.classOf(c, fetch.Class())
@@ -578,12 +630,12 @@ func (a *analysis) keys(c ctx, e ast.Expr) []string {
 		if !ok {
 			return nil
 		}
-		return a.guarded(at.file.Path+"::keys::$"+name, func() []string { return a.keys(at, value) })
+		return a.guarded(at.file.Path+guardKeys+phpsrc.VariablePrefix+name, func() []string { return a.keys(at, value) })
 	case ast.KindCall:
 		call := ast.Narrow[ast.Call](e)
 		switch fn := f.Function(call); {
 		case fn == fnArrayFlip:
-			return a.strings(c, f.Arg(call.Args(), 0, "array"))
+			return a.strings(c, f.Arg(call.Args(), 0, paramArray))
 		case fn == fnArrayMerge:
 			var out []string
 			for _, arg := range phpsrc.Args(call.Args()) {
@@ -591,7 +643,7 @@ func (a *analysis) keys(c ctx, e ast.Expr) []string {
 			}
 			return out
 		case identityChain[fn]:
-			return a.keys(c, f.Arg(call.Args(), 0, ""))
+			return a.keys(c, f.Arg(call.Args(), 0, token.TextNone))
 		}
 	case ast.KindStaticCall:
 		call := ast.Narrow[ast.StaticCall](e)

@@ -1,0 +1,13 @@
+# golden values command current words...
+positional-values-and-options sync app:sync 3 artisan app:sync ""
+filled-positional-asks-the-native-bridge sync app:sync 5 artisan app:sync github --force ""
+inline-option-value sync app:sync 3 artisan app:sync --mode=
+shortcut-inline-value sync app:sync 3 artisan app:sync -m=s
+repeatable-option-allows-multi-select sync app:sync 3 artisan app:sync --path=
+space-separated-option-value sync app:sync 4 artisan app:sync --mode ""
+path-shaped-option-completes-files sync app:sync 3 artisan app:sync --file=
+inline-value-without-known-values sync app:sync 3 artisan app:sync --level=
+separate-value-without-known-values sync app:sync 4 artisan app:sync --level ""
+after-a-double-dash-only-positionals sync app:sync 4 artisan app:sync -- ""
+test-passthrough-values filter test 3 artisan test --filter=
+test-passthrough-listing filter test 4 artisan test --group=x ""

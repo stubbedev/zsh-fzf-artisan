@@ -4,36 +4,30 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
-	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/engine"
 )
 
-const benchAppEnv = "ARTISAN_BENCH_APP"
+const (
+	benchAppEnv  = "ARTISAN_BENCH_APP"
+	benchCases   = "bench.cases"
+	benchVersion = "bench"
+	noPHP        = "no php"
 
-var errNoPHP = errors.New("no php")
+	errRefreshOnlyPHP = "Refresh error = %v, want only the php failure"
+)
 
-func benchApp(b *testing.B) string {
-	b.Helper()
-	if dir, ok := os.LookupEnv(benchAppEnv); ok {
-		return dir
-	}
-	dir, err := filepath.Abs("testdata/project")
-	if err != nil {
-		b.Fatal(err)
-	}
-	return dir
-}
+var errNoPHP = errors.New(noPHP)
 
 func benchEngine(b *testing.B, dir cache.Dir) *engine.Engine {
 	b.Helper()
 	return engine.New(engine.Config{
 		Cache:   dir,
-		Version: "bench",
+		Version: benchVersion,
 		PHP:     &fakePHP{err: errNoPHP},
 		Now:     time.Now,
 		Spawn:   func([]string) error { return nil },
@@ -42,7 +36,7 @@ func benchEngine(b *testing.B, dir cache.Dir) *engine.Engine {
 }
 
 func BenchmarkRefreshCold(b *testing.B) {
-	app := benchApp(b)
+	app, _ := benchApp(b)
 	b.ReportAllocs()
 	for b.Loop() {
 		e := benchEngine(b, cache.Dir(b.TempDir()))
@@ -51,20 +45,17 @@ func BenchmarkRefreshCold(b *testing.B) {
 }
 
 func BenchmarkCompleteWarm(b *testing.B) {
-	app := benchApp(b)
+	app, external := benchApp(b)
 	e := benchEngine(b, cache.Dir(b.TempDir()))
 	refresh(b, e, app)
-	requests := map[string]complete.Request{
-		"commands": {Words: []string{"artisan", ""}, Current: 2},
-		"args":     {Words: []string{"artisan", "app:sync", ""}, Current: 3},
-		"value":    {Words: []string{"artisan", "app:sync", "--store="}, Current: 3},
+	request := requests(b)
+	column := 0
+	if external {
+		column = 1
 	}
-	if _, ok := os.LookupEnv(benchAppEnv); ok {
-		requests["args"] = complete.Request{Words: []string{"artisan", "make:controller", ""}, Current: 3}
-		requests["value"] = complete.Request{Words: []string{"artisan", "config:show", ""}, Current: 3}
-	}
-	for name, req := range requests {
-		b.Run(name, func(b *testing.B) {
+	for _, c := range casefile.Fixed(b, benchCases, 3) {
+		req := request(c[1+column])
+		b.Run(c[0], func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				if err := e.Complete(app, req, io.Discard); err != nil {
@@ -75,9 +66,17 @@ func BenchmarkCompleteWarm(b *testing.B) {
 	}
 }
 
+func benchApp(b *testing.B) (string, bool) {
+	b.Helper()
+	if dir, ok := os.LookupEnv(benchAppEnv); ok {
+		return dir, true
+	}
+	return fixtureProject(b), false
+}
+
 func refresh(b *testing.B, e *engine.Engine, app string) {
 	b.Helper()
 	if err := e.Refresh(app); !errors.Is(err, errNoPHP) {
-		b.Fatalf("Refresh error = %v, want only the php failure", err)
+		b.Fatalf(errRefreshOnlyPHP, err)
 	}
 }

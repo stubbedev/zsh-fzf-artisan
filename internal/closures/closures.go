@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
@@ -52,14 +53,14 @@ func Find(f *phpsrc.File, name string) (Command, bool) {
 }
 
 func chain(f *phpsrc.File, e ast.Expr) (Command, bool) {
-	description := ""
+	description := token.TextNone
 	for {
 		switch e.Kind() {
 		case ast.KindMethodCall:
 			call := ast.Narrow[ast.MethodCall](e)
 			switch strings.ToLower(f.Identifier(call.Name())) {
 			case purpose, describe:
-				if s, ok := f.String(f.Arg(call.Args(), 0, paramDescription)); ok && description == "" {
+				if s, ok := f.String(f.Arg(call.Args(), 0, paramDescription)); ok && description == token.TextNone {
 					description = s
 				}
 			}
@@ -77,7 +78,7 @@ func chain(f *phpsrc.File, e ast.Expr) (Command, bool) {
 			def := console.ParseSignature(signature)
 			def.Description = console.Clean(description)
 			closure, _ := ast.As[ast.Closure](f.Arg(call.Args(), 1, paramCallback))
-			return Command{Definition: def, Closure: closure}, def.Name != ""
+			return Command{Definition: def, Closure: closure}, def.Name != token.TextNone
 		}
 		return Command{}, false
 	}

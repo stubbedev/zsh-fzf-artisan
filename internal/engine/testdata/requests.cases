@@ -1,0 +1,11 @@
+# name           current  words
+commands         2  artisan ""
+sync_args        3  artisan app:sync ""
+sync_store       3  artisan app:sync --store=
+retry_args       3  artisan queue:retry ""
+retry_queue      4  artisan queue:retry --queue ""
+help_args        3  artisan help ""
+list_args        3  artisan list ""
+namespace        3  artisan app ""
+make_controller  3  artisan make:controller ""
+config_show      3  artisan config:show ""

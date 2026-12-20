@@ -1,0 +1,1 @@
+_complete --no-interaction -sbash -a1 -c3 --input=artisan --input=queue:retry --input=--queue --input=

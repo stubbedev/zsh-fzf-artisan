@@ -11,22 +11,26 @@ import (
 )
 
 const (
-	fnInArray        = "in_array"
 	fnArraySearch    = "array_search"
 	fnArrayKeyExists = "array_key_exists"
 	fnKeyExists      = "key_exists"
 	fnImplode        = "implode"
+	fnSelect         = "select"
+	fnMultiselect    = "multiselect"
+	fnSuggest        = "suggest"
 
-	methodFrom      = "from"
-	methodTryFrom   = "tryfrom"
-	methodContains  = "contains"
-	methodHas       = "has"
-	methodGet       = "get"
-	methodExists    = "exists"
-	methodIn        = "in"
-	methodEnum      = "enum"
-	methodAddOption = "addoption"
-	methodAddArg    = "addargument"
+	methodFrom     = "from"
+	methodTryFrom  = "tryfrom"
+	methodContains = "contains"
+	methodHas      = "has"
+	methodGet      = "get"
+	methodExists   = "exists"
+	methodIn       = "in"
+	methodEnum     = "enum"
+
+	methodChoice            = "choice"
+	methodAnticipate        = "anticipate"
+	methodAskWithCompletion = "askwithcompletion"
 
 	methodMustSuggestOption   = "mustsuggestoptionvaluesfor"
 	methodMustSuggestArgument = "mustsuggestargumentvaluesfor"
@@ -37,8 +41,6 @@ const (
 	classRule           = "Rule"
 	classIn             = "In"
 	classEnum           = "Enum"
-	classInputOption    = "InputOption"
-	classInputArgument  = "InputArgument"
 	inputOptionSuggest  = 5
 	inputArgSuggest     = 4
 	namedSuggest        = "suggestedValues"
@@ -50,9 +52,9 @@ const (
 	choiceMethodChoices = "choices"
 )
 
-var promptMethods = map[string]bool{"choice": true, "anticipate": true, "askwithcompletion": true}
+var promptMethods = map[string]bool{methodChoice: true, methodAnticipate: true, methodAskWithCompletion: true}
 
-var promptFunctions = map[string]bool{"select": true, "multiselect": true, "suggest": true}
+var promptFunctions = map[string]bool{fnSelect: true, fnMultiselect: true, fnSuggest: true}
 
 func isEquality(op token.Kind) bool {
 	return op == token.IsEqual || op == token.IsNotEqual || op == token.IsIdentical || op == token.IsNotIdentical
@@ -90,13 +92,13 @@ func (a *analysis) inspect(n ast.Node) {
 	case ast.KindCall:
 		call := ast.Narrow[ast.Call](n)
 		switch f.Function(call) {
-		case fnInArray, fnArraySearch:
-			if r, ok := a.ref(f.Arg(call.Args(), 0, "needle")); ok {
-				a.emit(r, a.strings(here, f.Arg(call.Args(), 1, "haystack")))
+		case phpsrc.FnInArray, fnArraySearch:
+			if r, ok := a.ref(f.Arg(call.Args(), 0, phpsrc.ParamNeedle)); ok {
+				a.emit(r, a.strings(here, f.Arg(call.Args(), 1, phpsrc.ParamHaystack)))
 			}
 		case fnArrayKeyExists, fnKeyExists:
-			if r, ok := a.ref(f.Arg(call.Args(), 0, "key")); ok {
-				a.emit(r, a.keys(here, f.Arg(call.Args(), 1, "array")))
+			if r, ok := a.ref(f.Arg(call.Args(), 0, paramKey)); ok {
+				a.emit(r, a.keys(here, f.Arg(call.Args(), 1, paramArray)))
 			}
 		}
 	case ast.KindStaticCall:
@@ -131,7 +133,7 @@ func (a *analysis) inspect(n ast.Node) {
 	case ast.KindArray:
 		for _, item := range ast.Narrow[ast.Array](n).Items().All() {
 			field, ok := f.String(item.Key())
-			if !ok || field == "" {
+			if !ok || field == token.TextNone {
 				continue
 			}
 			values := a.ruleValues(here, item.Value())
@@ -146,7 +148,7 @@ func (a *analysis) inspectStaticCall(c ctx, call ast.StaticCall) {
 	method := lower(f.Identifier(call.Name()))
 	switch {
 	case method == methodFrom || method == methodTryFrom:
-		r, ok := a.ref(f.Arg(call.Args(), 0, propValue))
+		r, ok := a.ref(f.Arg(call.Args(), 0, paramValue))
 		if !ok {
 			return
 		}
@@ -154,8 +156,8 @@ func (a *analysis) inspectStaticCall(c ctx, call ast.StaticCall) {
 			a.emit(r, a.enumValues(enum, fieldValue))
 		}
 	case phpsrc.ShortName(f.Class(call.Class())) == classArr && (method == methodGet || method == methodHas || method == methodExists):
-		if r, ok := a.ref(f.Arg(call.Args(), 1, "key")); ok {
-			a.emit(r, a.keys(c, f.Arg(call.Args(), 0, "array")))
+		if r, ok := a.ref(f.Arg(call.Args(), 1, paramKey)); ok {
+			a.emit(r, a.keys(c, f.Arg(call.Args(), 0, paramArray)))
 		}
 	}
 }
@@ -164,32 +166,32 @@ func (a *analysis) inspectMethodCall(c ctx, call ast.MethodCall) {
 	f := c.file
 	switch lower(f.Identifier(call.Name())) {
 	case methodContains:
-		if r, ok := a.ref(f.Arg(call.Args(), 0, "key")); ok {
+		if r, ok := a.ref(f.Arg(call.Args(), 0, paramKey)); ok {
 			a.emit(r, a.strings(c, call.Object()))
 		}
 	case methodHas, methodGet:
-		if r, ok := a.ref(f.Arg(call.Args(), 0, "key")); ok {
+		if r, ok := a.ref(f.Arg(call.Args(), 0, paramKey)); ok {
 			a.emit(r, a.keys(c, call.Object()))
 		}
-	case methodAddOption:
+	case console.AddOptionCall:
 		a.suggested(c, console.KindOption, call.Args(), inputOptionSuggest)
-	case methodAddArg:
+	case console.AddArgumentCall:
 		a.suggested(c, console.KindArgument, call.Args(), inputArgSuggest)
 	}
 }
 
 func (a *analysis) inspectNew(c ctx, n ast.New) {
 	switch phpsrc.ShortName(c.file.Class(n.Class())) {
-	case classInputOption:
+	case console.InputOptionClass:
 		a.suggested(c, console.KindOption, n.Args(), inputOptionSuggest)
-	case classInputArgument:
+	case console.InputArgumentClass:
 		a.suggested(c, console.KindArgument, n.Args(), inputArgSuggest)
 	}
 }
 
 func (a *analysis) suggested(c ctx, kind console.Kind, args ast.ArgList, at int) {
 	name, ok := c.file.String(c.file.Arg(args, 0, paramName))
-	if !ok || name == "" {
+	if !ok || name == token.TextNone {
 		return
 	}
 	a.emit(console.Ref{Kind: kind, Name: name}, a.strings(c, c.file.Arg(args, at, namedSuggest)))
@@ -221,9 +223,9 @@ func (a *analysis) inspectSuggest(c ctx, stmt ast.If) {
 		}
 		switch lower(c.file.Identifier(s.Name())) {
 		case methodSuggestValues:
-			a.emit(r, a.strings(c, c.file.Arg(s.Args(), 0, "values")))
+			a.emit(r, a.strings(c, c.file.Arg(s.Args(), 0, paramValues)))
 		case methodSuggestValue:
-			a.emit(r, a.scalars(c, c.file.Arg(s.Args(), 0, "value")))
+			a.emit(r, a.scalars(c, c.file.Arg(s.Args(), 0, paramValue)))
 		}
 		return true
 	})
@@ -312,15 +314,15 @@ func (a *analysis) ruleValues(c ctx, e ast.Expr) []string {
 			}
 			return out
 		case methodEnum:
-			return a.enumOfClassArg(c, f.Arg(call.Args(), 0, "type"))
+			return a.enumOfClassArg(c, f.Arg(call.Args(), 0, paramType))
 		}
 	case ast.KindNew:
 		n := ast.Narrow[ast.New](e)
 		switch phpsrc.ShortName(f.Class(n.Class())) {
 		case classIn:
-			return a.strings(c, f.Arg(n.Args(), 0, "values"))
+			return a.strings(c, f.Arg(n.Args(), 0, paramValues))
 		case classEnum:
-			return a.enumOfClassArg(c, f.Arg(n.Args(), 0, "type"))
+			return a.enumOfClassArg(c, f.Arg(n.Args(), 0, paramType))
 		}
 	case ast.KindBinary:
 		b := ast.Narrow[ast.Binary](e)
@@ -329,7 +331,7 @@ func (a *analysis) ruleValues(c ctx, e ast.Expr) []string {
 		if !ok || !isCall || !strings.HasSuffix(prefix, ruleInPrefix) || f.Function(call) != fnImplode {
 			return nil
 		}
-		return a.strings(c, f.Arg(call.Args(), 1, "array"))
+		return a.strings(c, f.Arg(call.Args(), 1, paramArray))
 	}
 	return nil
 }
@@ -354,7 +356,7 @@ func parseInRule(rule string) []string {
 		}
 		var out []string
 		for v := range strings.SplitSeq(list, ruleListSeparator) {
-			if v = strings.TrimSpace(v); v != "" {
+			if v = strings.TrimSpace(v); v != token.TextNone {
 				out = append(out, v)
 			}
 		}

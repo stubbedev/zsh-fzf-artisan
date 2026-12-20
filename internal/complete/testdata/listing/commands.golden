@@ -1,0 +1,5 @@
+Artisan Command
+about	About
+make:model	Model
+make:seeder	Seeder
+migrate	Migrate

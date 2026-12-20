@@ -1,0 +1,9 @@
+# name current words...
+command-word 2 artisan mig
+after-the-command 4 artisan migrate --force ""
+global-flag-before-the-command 3 artisan -v mig
+global-value-before-the-command 4 artisan --env local mig
+global-value-being-typed 3 artisan --env ""
+global-option-being-typed 2 artisan --
+leading-globals-join-the-prior-words 6 artisan --env=local -n migrate x ""
+double-dash-makes-the-next-word-the-command 4 artisan -- migrate ""

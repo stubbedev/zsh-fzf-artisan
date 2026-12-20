@@ -1,0 +1,34 @@
+[
+  {
+    "Name": "arguments",
+    "Signature": "mail:send {user} {when?} {ids*} {tags?*} {queue=default} {list=*a,b}",
+    "Want": {"Name": "mail:send", "Arguments": [
+      {"Name": "user", "Required": true},
+      {"Name": "when"},
+      {"Name": "ids", "Required": true, "Array": true},
+      {"Name": "tags", "Array": true},
+      {"Name": "queue"},
+      {"Name": "list", "Array": true}
+    ]}
+  },
+  {
+    "Name": "options",
+    "Signature": "app:go {--force} {--mode=} {--Q|queue=default} {--id=*} {--tag=*x,y}",
+    "Want": {"Name": "app:go", "Options": [
+      {"Name": "force"},
+      {"Name": "mode", "AcceptValue": true},
+      {"Name": "queue", "Shortcuts": ["Q"], "AcceptValue": true, "Default": "default"},
+      {"Name": "id", "AcceptValue": true, "Multiple": true},
+      {"Name": "tag", "AcceptValue": true, "Multiple": true}
+    ]}
+  },
+  {
+    "Name": "descriptions over lines",
+    "Signature": "app:sync\n\t\t\t\t{source : Where to sync from}\n\t\t\t\t{--m|mode=fast : How:fast or safe}",
+    "Want": {
+      "Name": "app:sync",
+      "Arguments": [{"Name": "source", "Required": true, "Description": "Where to sync from"}],
+      "Options": [{"Name": "mode", "Shortcuts": ["m"], "AcceptValue": true, "Default": "fast", "Description": "How:fast or safe"}]
+    }
+  }
+]

@@ -29,35 +29,45 @@ const (
 	methodGetArguments = "getArguments"
 	methodInvoke       = "__invoke"
 
-	attrArgument     = `Symfony\Component\Console\Attribute\Argument`
-	attrOption       = `Symfony\Component\Console\Attribute\Option`
 	methodGetOptions = "getOptions"
 
-	classInputArgument = "InputArgument"
-	classInputOption   = "InputOption"
-
 	argRequired = 1
+	argOptional = 2
 	argIsArray  = 4
 
+	optValueNone     = 1
 	optValueRequired = 2
 	optValueOptional = 4
 	optIsArray       = 8
 	optNegatable     = 16
+	optDeprecated    = 32
 	optHidden        = 64
 
 	aliasSeparator = "|"
-	trueText       = "true"
 
-	fnEnv        = "env"
 	classEnv     = "Env"
 	methodEnvGet = "get"
+
+	paramShortcut = "shortcut"
+	paramMode     = "mode"
+
+	modeRequired       = "REQUIRED"
+	modeOptional       = "OPTIONAL"
+	modeIsArray        = "IS_ARRAY"
+	modeValueNone      = "VALUE_NONE"
+	modeValueRequired  = "VALUE_REQUIRED"
+	modeValueOptional  = "VALUE_OPTIONAL"
+	modeValueIsArray   = "VALUE_IS_ARRAY"
+	modeValueNegatable = "VALUE_NEGATABLE"
+	modeDeprecated     = "DEPRECATED"
+	modeHidden         = "HIDDEN"
 )
 
 var modeConstants = map[string]map[string]int{
-	classInputArgument: {"REQUIRED": 1, "OPTIONAL": 2, "IS_ARRAY": 4},
-	classInputOption: {
-		"VALUE_NONE": 1, "VALUE_REQUIRED": 2, "VALUE_OPTIONAL": 4, "VALUE_IS_ARRAY": 8, "VALUE_NEGATABLE": 16,
-		"DEPRECATED": 32, "HIDDEN": 64,
+	console.InputArgumentClass: {modeRequired: argRequired, modeOptional: argOptional, modeIsArray: argIsArray},
+	console.InputOptionClass: {
+		modeValueNone: optValueNone, modeValueRequired: optValueRequired, modeValueOptional: optValueOptional,
+		modeValueIsArray: optIsArray, modeValueNegatable: optNegatable, modeDeprecated: optDeprecated, modeHidden: optHidden,
 	},
 }
 
@@ -132,9 +142,9 @@ func (d *definition) invokable(f *phpsrc.File, m ast.Method) {
 		typ, nullable := paramType(f, p.Type())
 		variadic, hasDefault := p.Variadic(), !p.Default().IsNil()
 		name := console.Kebab(strings.TrimPrefix(f.Text(p.Var().Node()), phpsrc.VariablePrefix))
-		if attr, ok := f.Attribute(p.Attrs(), attrArgument); ok {
+		if attr, ok := f.Attribute(p.Attrs(), console.ArgumentAttribute); ok {
 			args := attr.Args()
-			if s, ok := f.String(f.Arg(args, 1, propName)); ok && s != "" {
+			if s, ok := f.String(f.Arg(args, 1, propName)); ok && s != token.TextNone {
 				name = s
 			}
 			desc, _ := f.String(f.Arg(args, 0, propDescription))
@@ -144,17 +154,17 @@ func (d *definition) invokable(f *phpsrc.File, m ast.Method) {
 			})
 			continue
 		}
-		attr, ok := f.Attribute(p.Attrs(), attrOption)
+		attr, ok := f.Attribute(p.Attrs(), console.OptionAttribute)
 		if !ok {
 			continue
 		}
 		args := attr.Args()
-		if s, ok := f.String(f.Arg(args, 1, propName)); ok && s != "" {
+		if s, ok := f.String(f.Arg(args, 1, propName)); ok && s != token.TextNone {
 			name = s
 		}
 		desc, _ := f.String(f.Arg(args, 0, propDescription))
 		o := console.Option{Name: name, Description: console.Clean(desc)}
-		if s, ok := f.String(f.Arg(args, 2, "shortcut")); ok {
+		if s, ok := f.String(f.Arg(args, 2, paramShortcut)); ok {
 			o.Shortcuts = console.SplitShortcuts(s)
 		}
 		switch {
@@ -181,7 +191,7 @@ func paramType(f *phpsrc.File, t ast.Type) (string, bool) {
 	}
 	named, ok := ast.As[ast.NamedType](t)
 	if !ok {
-		return "", nullable
+		return token.TextNone, nullable
 	}
 	return strings.ToLower(f.Text(named.Name().Node())), nullable
 }
@@ -189,7 +199,7 @@ func paramType(f *phpsrc.File, t ast.Type) (string, bool) {
 func stringProperty(f *phpsrc.File, c phpsrc.ClassLike, name string) (string, bool) {
 	e, ok := f.Property(c, name)
 	if !ok {
-		return "", false
+		return token.TextNone, false
 	}
 	return f.String(e)
 }
@@ -259,25 +269,25 @@ func defaultText(v value) string {
 		return console.Clean(s)
 	}
 	if b, ok := boolValue(v.f, v.e); ok && b {
-		return trueText
+		return token.TextTrue
 	}
 	if fallback, ok := envDefault(v); ok {
 		return defaultText(fallback)
 	}
-	return ""
+	return token.TextNone
 }
 
 func envDefault(v value) (value, bool) {
 	switch v.e.Kind() {
 	case ast.KindCall:
 		call := ast.Narrow[ast.Call](v.e)
-		if v.f.Function(call) == fnEnv {
-			return value{v.f, v.f.Arg(call.Args(), 1, "default")}, true
+		if v.f.Function(call) == phpsrc.FnEnv {
+			return value{v.f, v.f.Arg(call.Args(), 1, phpsrc.ParamDefault)}, true
 		}
 	case ast.KindStaticCall:
 		call := ast.Narrow[ast.StaticCall](v.e)
 		if phpsrc.ShortName(v.f.Class(call.Class())) == classEnv && strings.EqualFold(v.f.Identifier(call.Name()), methodEnvGet) {
-			return value{v.f, v.f.Arg(call.Args(), 1, "default")}, true
+			return value{v.f, v.f.Arg(call.Args(), 1, phpsrc.ParamDefault)}, true
 		}
 	}
 	return value{}, false
@@ -285,10 +295,10 @@ func envDefault(v value) (value, bool) {
 
 func argumentFrom(p params) (console.Argument, bool) {
 	name, ok := p.text(p.at(0, propName))
-	if !ok || name == "" {
+	if !ok || name == token.TextNone {
 		return console.Argument{}, false
 	}
-	m, _ := mode(p.at(1, "mode"))
+	m, _ := mode(p.at(1, paramMode))
 	desc, _ := p.text(p.at(2, propDescription))
 	return console.Argument{Name: name, Required: m&argRequired != 0, Array: m&argIsArray != 0, Description: console.Clean(desc)}, true
 }
@@ -296,11 +306,11 @@ func argumentFrom(p params) (console.Argument, bool) {
 func optionFrom(p params) ([]console.Option, bool) {
 	name, ok := p.text(p.at(0, propName))
 	name = strings.TrimPrefix(name, console.OptionPrefix)
-	if !ok || name == "" {
+	if !ok || name == token.TextNone {
 		return nil, false
 	}
 	var shortcuts []string
-	shortcut := p.at(1, "shortcut")
+	shortcut := p.at(1, paramShortcut)
 	if s, ok := p.text(shortcut); ok {
 		shortcuts = console.SplitShortcuts(s)
 	} else if list, ok := stringList(shortcut.f, shortcut.e); ok {
@@ -308,7 +318,7 @@ func optionFrom(p params) ([]console.Option, bool) {
 			shortcuts = append(shortcuts, console.SplitShortcuts(s)...)
 		}
 	}
-	m, _ := mode(p.at(2, "mode"))
+	m, _ := mode(p.at(2, paramMode))
 	if m&optHidden != 0 {
 		return nil, true
 	}
@@ -320,7 +330,7 @@ func optionFrom(p params) ([]console.Option, bool) {
 		AcceptValue:   m&(optValueRequired|optValueOptional) != 0,
 		ValueRequired: m&optValueRequired != 0,
 		Multiple:      m&optIsArray != 0,
-		Default:       defaultText(p.at(4, "default")),
+		Default:       defaultText(p.at(4, phpsrc.ParamDefault)),
 	}
 	out := []console.Option{o}
 	if m&optNegatable != 0 {
@@ -344,11 +354,11 @@ func (d *definition) command() (console.Command, bool) {
 		cmd.Options = d.options.value
 	}
 	names := strings.Split(cmd.Name, aliasSeparator)
-	cmd.Hidden = names[0] == ""
+	cmd.Hidden = names[0] == token.TextNone
 	if cmd.Hidden {
 		names = names[1:]
 	}
-	if len(names) == 0 || names[0] == "" {
+	if len(names) == 0 || names[0] == token.TextNone {
 		return console.Command{}, false
 	}
 	cmd.Name = names[0]

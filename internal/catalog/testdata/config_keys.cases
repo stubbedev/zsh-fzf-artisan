@@ -1,0 +1,5 @@
+cache
+cache.default
+cache.stores
+cache.stores.redis
+cache.stores.redis.connection

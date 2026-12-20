@@ -1,0 +1,33 @@
+# command kind name want...
+cache:clear argument store array redis
+make:controller option model Invoice User
+make:controller option parent Invoice User
+db:seed option class DatabaseSeeder
+migrate:fresh option seeder DatabaseSeeder
+vendor:publish option provider Acme\Pkg\AcmeServiceProvider App\Providers\AppServiceProvider
+vendor:publish option tag acme-config acme-migrations app-assets migrations
+queue:work argument connection redis database
+db argument connection sqlite mysql
+migrate option database sqlite mysql
+storage:link option disk local s3
+make:policy option guard web api
+auth:clear-resets argument name users
+queue:work option queue default jobs
+queue:monitor argument queues default jobs
+test option filter ThingTest "adds numbers" itUsesAttribute itUsesDocblock itUsesFqcnAttribute math "subtracts numbers" testClassic testOne testTwo
+test option group integration legacy slow
+test option testsuite Feature Unit
+migrate option path database/migrations/2024_01_01_000000_create_users_table.php
+db:table argument table orders users
+route:list option name admin.dashboard home
+route:list option path admin/dashboard admin/users
+route:list option method GET POST PUT PATCH DELETE OPTIONS HEAD
+app:sync option env local production
+make:listener option event UserRegistered
+config:publish argument name app broadcasting
+completion argument shell bash fish zsh
+make:model option path
+backup:run option only-to-disk local s3
+queue:work option default-queue default jobs
+migrate option schema-path
+app:sync option class

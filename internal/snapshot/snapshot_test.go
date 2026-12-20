@@ -5,15 +5,32 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/snapshot"
 )
+
+const (
+	roundTripCases  = "round_trip.cases"
+	roundTripFields = 3
+	corruptCases    = "corrupt.cases"
+
+	errRoundTrip = "Decode(Encode) = %+v, want %+v"
+	errCorrupt   = "Decode(%q) error = %v, want ErrCorrupt"
+)
+
+func roundTripSections(t *testing.T) (commands, defs, catalog []byte) {
+	t.Helper()
+	c := casefile.Fixed(t, roundTripCases, roundTripFields)[0]
+	return []byte(c[0]), []byte(c[1]), []byte(c[2])
+}
 
 func TestRoundTrip(t *testing.T) {
 	t.Parallel()
 
+	commands, defs, catalog := roundTripSections(t)
 	s := snapshot.Snapshot{
 		Origin: snapshot.OriginPHP, DefsAt: 1, ValuesAt: 2, CatalogAt: 3,
-		Commands: []byte("Artisan Command\na\t\n"), Defs: []byte("C\ta\n"), Values: nil, Catalog: []byte("# catalog\n"),
+		Commands: commands, Defs: defs, Values: nil, Catalog: catalog,
 	}
 	got, err := snapshot.Decode(s.Encode())
 	if err != nil {
@@ -21,17 +38,22 @@ func TestRoundTrip(t *testing.T) {
 	}
 	got.Values = nil
 	if !reflect.DeepEqual(got, s) {
-		t.Errorf("Decode(Encode) = %+v, want %+v", got, s)
+		t.Errorf(errRoundTrip, got, s)
 	}
 }
 
 func TestDecodeRejectsCorruptData(t *testing.T) {
 	t.Parallel()
 
-	valid := (&snapshot.Snapshot{Defs: []byte("C\ta\n")}).Encode()
-	for _, data := range [][]byte{nil, []byte("nonsense\n"), valid[:len(valid)-1], []byte("artisan-comp-snapshot-2 9 0 0 0 0 0 0 0\n")} {
+	_, defs, _ := roundTripSections(t)
+	valid := (&snapshot.Snapshot{Defs: defs}).Encode()
+	corrupt := [][]byte{nil, valid[:len(valid)-1]}
+	for _, c := range casefile.Strings(t, corruptCases) {
+		corrupt = append(corrupt, []byte(c))
+	}
+	for _, data := range corrupt {
 		if _, err := snapshot.Decode(data); !errors.Is(err, snapshot.ErrCorrupt) {
-			t.Errorf("Decode(%q) error = %v, want ErrCorrupt", data, err)
+			t.Errorf(errCorrupt, data, err)
 		}
 	}
 }

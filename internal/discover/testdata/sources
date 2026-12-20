@@ -1,0 +1,10 @@
+# command  source path relative to the project  closure command name
+acme:go          vendor/acme/pkg/src/Console/AcmeCommand.php        ""
+acme:invoke      vendor/acme/pkg/src/Console/InvokableCommand.php   ""
+acme:sweep       vendor/acme/pkg/src/Cli/Sweep.php                  ""
+billing:charge   app/Billing/Console/Commands/ChargeCommand.php     ""
+billing:invoice  Modules/Billing/Console/InvoiceCommand.php         ""
+jobs:registered  app/Jobs/RegisteredCommand.php                     ""
+legacy:run       app/Console/Commands/Legacy.php                    ""
+legacy:run       app/Console/Commands/BaseLegacy.php                ""
+mail:send        routes/console.php                                 mail:send

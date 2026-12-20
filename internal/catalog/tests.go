@@ -7,6 +7,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/phpdoc"
+	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
@@ -21,6 +22,7 @@ const (
 	pestIt           = "it"
 	pestTest         = "test"
 	pestDescribe     = "describe"
+	descriptionParam = "description"
 )
 
 type testScan struct{ tests, groups map[string]struct{} }
@@ -71,7 +73,7 @@ func scanTests(f *phpsrc.File, tests, groups map[string]struct{}) {
 			call := ast.Narrow[ast.Call](n)
 			switch f.Function(call) {
 			case pestIt, pestTest, pestDescribe:
-				if desc, ok := f.String(f.Arg(call.Args(), 0, "description")); ok && desc != "" {
+				if desc, ok := f.String(f.Arg(call.Args(), 0, descriptionParam)); ok && desc != token.TextNone {
 					tests[desc] = struct{}{}
 				}
 			}
@@ -98,7 +100,7 @@ func groupAttributes(f *phpsrc.File, groups ast.Nodes[ast.AttributeGroup], out m
 				continue
 			}
 			for _, arg := range a.Args().Args().All() {
-				if s, ok := f.String(arg.Value()); ok && s != "" {
+				if s, ok := f.String(arg.Value()); ok && s != token.TextNone {
 					out[s] = struct{}{}
 				}
 			}

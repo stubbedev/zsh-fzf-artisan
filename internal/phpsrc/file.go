@@ -13,17 +13,30 @@ import (
 )
 
 const (
-	Extension = ".php"
+	Extension = token.TextSourceExtension
 
-	ClassKeyword   = "class"
-	Constructor    = "__construct"
-	VariablePrefix = "$"
-	This           = VariablePrefix + "this"
-	Self           = "self"
-	Static         = "static"
-	Parent         = "parent"
+	ClassKeyword   = token.TextClass
+	Constructor    = token.TextConstructor
+	VariablePrefix = token.TextVariablePrefix
+	This           = VariablePrefix + token.TextThis
+	Self           = token.TextSelf
+	Static         = token.TextStatic
+	Parent         = token.TextParent
 
-	namespaceSeparator = `\`
+	FnEnv        = "env"
+	FnInArray    = "in_array"
+	FnStrToLower = "strtolower"
+	FnStrToUpper = "strtoupper"
+	FnTrim       = "trim"
+	FnUcfirst    = "ucfirst"
+	FnLcfirst    = "lcfirst"
+
+	ParamDefault  = "default"
+	ParamHaystack = "haystack"
+	ParamNeedle   = "needle"
+	ParamString   = "string"
+
+	namespaceSeparator = token.TextNamespaceSeparator
 
 	errRead  = "reading %s: %w"
 	errParse = "parsing %s: %w"
@@ -80,7 +93,7 @@ func (f *File) Text(n ast.Node) string { return n.Span().Text(f.Src) }
 
 func (f *File) String(e ast.Expr) (string, bool) {
 	if e.IsNil() {
-		return "", false
+		return token.TextNone, false
 	}
 	return ast.StringValue(e, f.Src)
 }
@@ -91,7 +104,7 @@ func (f *File) Scalar(e ast.Expr) (string, bool) {
 	}
 	lit, ok := ast.As[ast.Literal](e)
 	if !ok || lit.Token() != token.IntegerLiteral {
-		return "", false
+		return token.TextNone, false
 	}
 	return f.Text(lit.Node()), true
 }
@@ -99,7 +112,7 @@ func (f *File) Scalar(e ast.Expr) (string, bool) {
 func (f *File) Identifier(e ast.Expr) string {
 	id, ok := ast.As[ast.IdentifierExpr](e)
 	if !ok {
-		return ""
+		return token.TextNone
 	}
 	return f.Text(id.Node())
 }
@@ -107,7 +120,7 @@ func (f *File) Identifier(e ast.Expr) string {
 func (f *File) Variable(e ast.Expr) string {
 	v, ok := ast.As[ast.Variable](e)
 	if !ok {
-		return ""
+		return token.TextNone
 	}
 	return f.Text(v.Node())
 }
@@ -117,7 +130,7 @@ func (f *File) IsThis(e ast.Expr) bool { return f.Variable(e) == This }
 func (f *File) Function(call ast.Call) string {
 	fetch, ok := ast.As[ast.ConstFetch](call.Callee())
 	if !ok {
-		return ""
+		return token.TextNone
 	}
 	return strings.ToLower(lastSegment(f.Text(fetch.Name().Node())))
 }
@@ -125,7 +138,7 @@ func (f *File) Function(call ast.Call) string {
 func (f *File) Class(e ast.Expr) string {
 	fetch, ok := ast.As[ast.ConstFetch](e)
 	if !ok {
-		return ""
+		return token.TextNone
 	}
 	name := fetch.Name()
 	if r, ok := f.Lookup(name.Node()); ok {
@@ -143,7 +156,7 @@ func (f *File) Declared(id ast.Identifier) string {
 
 func (f *File) Resolved(n ast.Name) string {
 	if n.IsNil() {
-		return ""
+		return token.TextNone
 	}
 	if r, ok := f.Lookup(n.Node()); ok {
 		return r.Name

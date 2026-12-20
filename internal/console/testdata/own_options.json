@@ -1,0 +1,5 @@
+[
+  {"Name": "key", "AcceptValue": true},
+  {"Name": "env", "Description": "The environment to be encrypted", "AcceptValue": true},
+  {"Name": "force"}
+]

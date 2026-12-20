@@ -8,6 +8,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/stubbedev/php-parser-go/token"
+
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
@@ -15,7 +17,33 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
 )
 
-const errUnknownCommand = "unknown command %q"
+const (
+	errUnknownCommand = "unknown command %q"
+
+	EnvNative = "ARTISAN_COMP_NATIVE"
+
+	doctorVersion     = "artisan-comp %s\n"
+	doctorPHP         = "php:          %s%s\n"
+	doctorNative      = "native:       %s\n"
+	doctorCacheDir    = "cache dir:    %s\n"
+	doctorNoProject   = "project:      NOT FOUND (%v)\n"
+	doctorWarnings    = "warnings:     %v\n"
+	doctorArtisan     = "artisan:      %s\n"
+	doctorCacheKey    = "cache key:    %s\n"
+	doctorDefinitions = "definitions:  %s, %d commands, from %s\n"
+	doctorValues      = "values:       %s, %d extracted\n"
+	doctorCatalog     = "catalog:      %s\n"
+	doctorCatalogTag  = "  %s: %d\n"
+	doctorRefreshed   = "refreshed:    %s\n"
+
+	phpMissing     = "  (MISSING)"
+	nativeDisabled = "disabled"
+	nativeEnabled  = "enabled (" + EnvNative + ")"
+	ageMissing     = "missing"
+	ageSuffix      = " old"
+	refreshNever   = "never"
+	refreshSuffix  = " ago"
+)
 
 func (e *Engine) Describe(cwd, name string, w io.Writer) error {
 	s, err := e.open(cwd)
@@ -45,48 +73,48 @@ type DoctorInfo struct {
 }
 
 func (e *Engine) Doctor(cwd string, info DoctorInfo, w io.Writer) {
-	fmt.Fprintf(w, "artisan-comp %s\n", e.cfg.Version)
-	missing := ""
+	fmt.Fprintf(w, doctorVersion, e.cfg.Version)
+	missing := token.TextNone
 	if !info.PHPOK {
-		missing = "  (MISSING)"
+		missing = phpMissing
 	}
-	fmt.Fprintf(w, "php:          %s%s\n", info.PHP, missing)
-	native := "disabled"
+	fmt.Fprintf(w, doctorPHP, info.PHP, missing)
+	native := nativeDisabled
 	if info.Native {
-		native = "enabled (ARTISAN_COMP_NATIVE)"
+		native = nativeEnabled
 	}
-	fmt.Fprintf(w, "native:       %s\n", native)
-	fmt.Fprintf(w, "cache dir:    %s\n", e.cfg.Cache)
+	fmt.Fprintf(w, doctorNative, native)
+	fmt.Fprintf(w, doctorCacheDir, e.cfg.Cache)
 	s, err := e.open(cwd)
 	if err != nil {
-		fmt.Fprintf(w, "project:      NOT FOUND (%v)\n", err)
+		fmt.Fprintf(w, doctorNoProject, err)
 		return
 	}
 	defer func() {
 		if err := s.closeWarnings(); err != nil {
-			fmt.Fprintf(w, "warnings:     %v\n", err)
+			fmt.Fprintf(w, doctorWarnings, err)
 		}
 	}()
-	fmt.Fprintf(w, "artisan:      %s\n", s.project.Artisan)
-	fmt.Fprintf(w, "cache key:    %s\n", s.cache.Key)
+	fmt.Fprintf(w, doctorArtisan, s.project.Artisan)
+	fmt.Fprintf(w, doctorCacheKey, s.cache.Key)
 	now := e.cfg.Now()
 	age := func(at int64) string {
 		if at == 0 {
-			return "missing"
+			return ageMissing
 		}
-		return now.Sub(time.Unix(0, at)).Truncate(time.Second).String() + " old"
+		return now.Sub(time.Unix(0, at)).Truncate(time.Second).String() + ageSuffix
 	}
 	snap := &s.snap
-	fmt.Fprintf(w, "definitions:  %s, %d commands, from %s\n", age(snap.DefsAt), len(console.Decode(snap.Defs)), snap.Origin)
-	fmt.Fprintf(w, "values:       %s, %d extracted\n", age(snap.ValuesAt), extract.Count(snap.Values))
-	fmt.Fprintf(w, "catalog:      %s\n", age(snap.CatalogAt))
+	fmt.Fprintf(w, doctorDefinitions, age(snap.DefsAt), len(console.Decode(snap.Defs)), snap.Origin)
+	fmt.Fprintf(w, doctorValues, age(snap.ValuesAt), extract.Count(snap.Values))
+	fmt.Fprintf(w, doctorCatalog, age(snap.CatalogAt))
 	counts := catalog.Counts(snap.Catalog)
 	for _, tag := range slices.Sorted(maps.Keys(counts)) {
-		fmt.Fprintf(w, "  %s: %d\n", tag, counts[tag])
+		fmt.Fprintf(w, doctorCatalogTag, tag, counts[tag])
 	}
-	refresh := "never"
+	refresh := refreshNever
 	if t, ok := cache.ModTime(s.cache.Path(cache.SuffixRefresh)); ok {
-		refresh = now.Sub(t).Truncate(time.Second).String() + " ago"
+		refresh = now.Sub(t).Truncate(time.Second).String() + refreshSuffix
 	}
-	fmt.Fprintf(w, "refreshed:    %s\n", refresh)
+	fmt.Fprintf(w, doctorRefreshed, refresh)
 }

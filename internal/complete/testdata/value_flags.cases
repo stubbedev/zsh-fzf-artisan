@@ -1,0 +1,4 @@
+# flags that take a value in the ScanPriorWords cases
+--mode
+-m
+--queue

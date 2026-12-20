@@ -6,14 +6,26 @@ import (
 	"testing"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
+const (
+	projectDir     = "testdata/project"
+	buildCases     = "build.cases"
+	configRefCases = "config_ref.cases"
+	configKeyCases = "config_keys.cases"
+	refFields      = 3
+	errValues      = "%s %s %s = %q, want %q"
+	errConfigKeys  = "config keys %q lack %q"
+	errKind        = "unknown kind %q"
+)
+
 func build(t *testing.T) []byte {
 	t.Helper()
-	dir, err := filepath.Abs("testdata/project")
+	dir, err := filepath.Abs(projectDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,67 +45,39 @@ func build(t *testing.T) []byte {
 	return c.Encode()
 }
 
+func ref(t *testing.T, fields []string) (string, console.Ref) {
+	t.Helper()
+	kinds := []console.Kind{console.KindArgument, console.KindOption}
+	i := slices.IndexFunc(kinds, func(k console.Kind) bool {
+		return k.String() == fields[1]
+	})
+	if i < 0 {
+		t.Fatalf(errKind, fields[1])
+	}
+	return fields[0], console.Ref{Kind: kinds[i], Name: fields[2]}
+}
+
 func TestBuild(t *testing.T) {
 	t.Parallel()
 
 	data := build(t)
-	tests := []struct {
-		command string
-		kind    console.Kind
-		name    string
-		want    []string
-	}{
-		{"cache:clear", console.KindArgument, "store", []string{"array", "redis"}},
-		{"make:controller", console.KindOption, "model", []string{"Invoice", "User"}},
-		{"make:controller", console.KindOption, "parent", []string{"Invoice", "User"}},
-		{"db:seed", console.KindOption, "class", []string{"DatabaseSeeder"}},
-		{"migrate:fresh", console.KindOption, "seeder", []string{"DatabaseSeeder"}},
-		{"vendor:publish", console.KindOption, "provider", []string{`Acme\Pkg\AcmeServiceProvider`, `App\Providers\AppServiceProvider`}},
-		{"vendor:publish", console.KindOption, "tag", []string{"acme-config", "acme-migrations", "app-assets", "migrations"}},
-		{"queue:work", console.KindArgument, "connection", []string{"redis", "database"}},
-		{"db", console.KindArgument, "connection", []string{"sqlite", "mysql"}},
-		{"migrate", console.KindOption, "database", []string{"sqlite", "mysql"}},
-		{"storage:link", console.KindOption, "disk", []string{"local", "s3"}},
-		{"make:policy", console.KindOption, "guard", []string{"web", "api"}},
-		{"auth:clear-resets", console.KindArgument, "name", []string{"users"}},
-		{"queue:work", console.KindOption, "queue", []string{"default", "jobs"}},
-		{"queue:monitor", console.KindArgument, "queues", []string{"default", "jobs"}},
-		{"test", console.KindOption, "filter", []string{
-			"ThingTest", "adds numbers", "itUsesAttribute", "itUsesDocblock", "itUsesFqcnAttribute", "math",
-			"subtracts numbers", "testClassic", "testOne", "testTwo",
-		}},
-		{"test", console.KindOption, "group", []string{"integration", "legacy", "slow"}},
-		{"test", console.KindOption, "testsuite", []string{"Feature", "Unit"}},
-		{"migrate", console.KindOption, "path", []string{"database/migrations/2024_01_01_000000_create_users_table.php"}},
-		{"db:table", console.KindArgument, "table", []string{"orders", "users"}},
-		{"route:list", console.KindOption, "name", []string{"admin.dashboard", "home"}},
-		{"route:list", console.KindOption, "path", []string{"admin/dashboard", "admin/users"}},
-		{"route:list", console.KindOption, "method", []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"}},
-		{"app:sync", console.KindOption, "env", []string{"local", "production"}},
-		{"make:listener", console.KindOption, "event", []string{"UserRegistered"}},
-		{"config:publish", console.KindArgument, "name", []string{"app", "broadcasting"}},
-		{"completion", console.KindArgument, "shell", []string{"bash", "fish", "zsh"}},
-		{"make:model", console.KindOption, "path", nil},
-		{"backup:run", console.KindOption, "only-to-disk", []string{"local", "s3"}},
-		{"queue:work", console.KindOption, "default-queue", []string{"default", "jobs"}},
-		{"migrate", console.KindOption, "schema-path", nil},
-		{"app:sync", console.KindOption, "class", nil},
-	}
-	for _, tc := range tests {
+	for _, tc := range casefile.Read(t, buildCases) {
+		command, r := ref(t, tc)
+		want := tc[refFields:]
 		var got []string
-		if set, ok := catalog.For(tc.command, console.Ref{Kind: tc.kind, Name: tc.name}); ok {
+		if set, ok := catalog.For(command, r); ok {
 			got = catalog.Values(data, set)
 		}
-		if !slices.Equal(got, tc.want) {
-			t.Errorf("%s %s %s = %q, want %q", tc.command, tc.kind, tc.name, got, tc.want)
+		if !slices.Equal(got, want) {
+			t.Errorf(errValues, command, r.Kind, r.Name, got, want)
 		}
 	}
 
-	config, _ := catalog.For("config:show", console.Ref{Kind: console.KindArgument, Name: "config"})
+	config, _ := catalog.For(ref(t, casefile.Fixed(t, configRefCases, refFields)[0]))
 	keys := catalog.Values(data, config)
-	for _, k := range []string{"cache", "cache.default", "cache.stores", "cache.stores.redis", "cache.stores.redis.connection"} {
+	for _, k := range casefile.Strings(t, configKeyCases) {
 		if !slices.Contains(keys, k) {
-			t.Errorf("config keys %q lack %q", keys, k)
+			t.Errorf(errConfigKeys, keys, k)
 		}
 	}
 }

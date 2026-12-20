@@ -1,0 +1,4 @@
+# name             fragment of a completion output
+static_sync_args   "Artisan Args\ngithub\t<source> value\ngitlab\t<source> value\n--store=\t [optional value]\n--help\t"
+store_value        --store=redis
+source_value       "github\t<source> value"

@@ -1,0 +1,33 @@
+{"commands":[
+ {"name":"acme:go","description":"Go, acme","usage":["acme:go [options] [--] [<target>...]","acme:run"],"hidden":false,"definition":{
+   "arguments":{"target":{"name":"target","is_required":false,"is_array":true,"description":"Targets","default":[]}},
+   "options":{
+     "color":{"name":"--color","shortcut":"-c","accept_value":false,"is_value_required":false,"is_multiple":false,"description":"Colour output","default":false},
+     "no-color":{"name":"--no-color","shortcut":"","accept_value":false,"is_value_required":false,"is_multiple":false,"description":"Negate the \"--color\" option","default":false}}}},
+ {"name":"acme:invoke","description":"Invokable","usage":["acme:invoke [options] [--] <user-name> [<title> [<tags>...]]"],"hidden":false,"definition":{
+   "arguments":{
+     "user-name":{"name":"user-name","is_required":true,"is_array":false,"description":"Who to greet","default":null},
+     "title":{"name":"title","is_required":false,"is_array":false,"description":"","default":null},
+     "tags":{"name":"tags","is_required":false,"is_array":true,"description":"","default":[]}},
+   "options":{
+     "shout":{"name":"--shout","shortcut":"-s","accept_value":false,"is_value_required":false,"is_multiple":false,"description":"Shout it","default":false},
+     "color":{"name":"--color","shortcut":"","accept_value":false,"is_value_required":false,"is_multiple":false,"description":"","default":false},
+     "no-color":{"name":"--no-color","shortcut":"","accept_value":false,"is_value_required":false,"is_multiple":false,"description":"Negate the \"--color\" option","default":false},
+     "repeat":{"name":"--repeat","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"Times","default":"1"},
+     "only":{"name":"--only","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":true,"description":"","default":[]}}}},
+ {"name":"acme:sweep","description":"","usage":["acme:sweep"],"hidden":false,"definition":{"arguments":[],"options":[]}},
+ {"name":"billing:charge","description":"Charge customers","usage":["billing:charge [options] [--] <tier>"],"hidden":false,"definition":{
+   "arguments":{"tier":{"name":"tier","is_required":true,"is_array":false,"description":"The tier","default":null}},
+   "options":{"dry-run":{"name":"--dry-run","shortcut":"","accept_value":false,"is_value_required":false,"is_multiple":false,"description":"","default":false}}}},
+ {"name":"billing:invoice","description":"","usage":["billing:invoice"],"hidden":false,"definition":{"arguments":[],"options":[]}},
+ {"name":"jobs:registered","description":"","usage":["jobs:registered"],"hidden":false,"definition":{"arguments":[],"options":[]}},
+ {"name":"legacy:run","description":"Run the legacy thing","usage":["legacy:run [options] [--] <name>"],"hidden":true,"definition":{
+   "arguments":{"name":{"name":"name","is_required":true,"is_array":false,"description":"The name","default":null}},
+   "options":{
+     "queue":{"name":"--queue","shortcut":"-Q","accept_value":true,"is_value_required":false,"is_multiple":true,"description":"Queues","default":[]},
+     "force":{"name":"--force","shortcut":"","accept_value":false,"is_value_required":false,"is_multiple":false,"description":"Force it","default":false},
+     "limit":{"name":"--limit","shortcut":"-l","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"Limit","default":"10"}}}},
+ {"name":"mail:send","description":"Send a marketing email","usage":["mail:send [options] [--] <user>"],"hidden":false,"definition":{
+   "arguments":{"user":{"name":"user","is_required":true,"is_array":false,"description":"","default":null}},
+   "options":{"queue":{"name":"--queue","shortcut":"","accept_value":true,"is_value_required":false,"is_multiple":false,"description":"","default":null}}}}
+]}

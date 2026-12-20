@@ -1,0 +1,7 @@
+# name filled positional-only prior...
+"plain positionals" 2 false github web
+"empty word is not a positional" 1 false github ""
+"value option consumes next word" 1 false --mode fast source
+"inline value consumes nothing" 1 false --mode=fast source
+"flag consumes nothing" 1 false --force source
+"double dash switches to positionals" 2 true -- -x value

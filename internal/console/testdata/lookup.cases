@@ -1,0 +1,4 @@
+# name  index of the command in list.json it resolves to
+app:sync         0
+sync             0
+schedule:finish  1

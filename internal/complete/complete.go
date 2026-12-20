@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/php-parser-go/token"
+
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 )
 
@@ -16,13 +18,20 @@ const (
 	MultiPrefix    = "MULTI\t"
 	FilesDirective = "__ARTISAN_FILES__"
 
-	tab     = '\t'
-	newline = '\n'
-
 	nativeArgumentPrefix = "arg:"
-	internalPrefix       = "_"
 	commandArgument      = "command"
-	testCommand          = "test"
+
+	segmentPath      = "path"
+	segmentPaths     = "paths"
+	segmentFile      = "file"
+	segmentFiles     = "files"
+	segmentDir       = "dir"
+	segmentDirectory = "directory"
+
+	descFilter       = "Filter which tests to run (phpunit)"
+	descGroup        = "Only run tests from the specified group(s) (phpunit)"
+	descExcludeGroup = "Exclude tests from the specified group(s) (phpunit)"
+	descTestsuite    = "Only run tests from the specified test suite (phpunit)"
 
 	hintOptional   = " [optional value]"
 	hintRepeatable = " [repeatable]"
@@ -30,16 +39,21 @@ const (
 	hintClose      = ")"
 	valueFor       = "value for --"
 	argValueOpen   = "<"
-	argValueClose  = "> value"
+	argNameClose   = ">"
+	argValueClose  = argNameClose + " value"
+
+	shortcutListOpen      = token.TextLeftParen
+	shortcutListSeparator = "|"
+	shortcutListClose     = ") "
 )
 
-var pathSegments = []string{"path", "paths", "file", "files", "dir", "directory"}
+var pathSegments = []string{segmentPath, segmentPaths, segmentFile, segmentFiles, segmentDir, segmentDirectory}
 
 var testPassthrough = []console.Option{
-	{Name: "filter", Description: "Filter which tests to run (phpunit)", AcceptValue: true, ValueRequired: true},
-	{Name: "group", Description: "Only run tests from the specified group(s) (phpunit)", AcceptValue: true, ValueRequired: true},
-	{Name: "exclude-group", Description: "Exclude tests from the specified group(s) (phpunit)", AcceptValue: true, ValueRequired: true},
-	{Name: "testsuite", Description: "Only run tests from the specified test suite (phpunit)", AcceptValue: true, ValueRequired: true},
+	{Name: console.OptionFilter, Description: descFilter, AcceptValue: true, ValueRequired: true},
+	{Name: console.OptionGroup, Description: descGroup, AcceptValue: true, ValueRequired: true},
+	{Name: console.OptionExcludeGroup, Description: descExcludeGroup, AcceptValue: true, ValueRequired: true},
+	{Name: console.OptionTestsuite, Description: descTestsuite, AcceptValue: true, ValueRequired: true},
 }
 
 type Request struct {
@@ -101,7 +115,7 @@ func (r Request) Line() Line {
 }
 
 func (l Line) AtCommand() bool {
-	return l.Command == "" && !strings.HasPrefix(l.Current, console.ShortcutPrefix) && !applicationFlags.has(l.Previous)
+	return l.Command == token.TextNone && !strings.HasPrefix(l.Current, console.ShortcutPrefix) && !applicationFlags.has(l.Previous)
 }
 
 type flagOptions map[string]*console.Option
@@ -134,27 +148,27 @@ type Values interface {
 func Commands(commands []console.Command) []byte {
 	var b bytes.Buffer
 	b.WriteString(TitleCommand)
-	b.WriteByte(newline)
+	b.WriteByte(token.CharNewline)
 	for i := range commands {
 		c := &commands[i]
-		if c.Name == "" || c.Hidden || strings.HasPrefix(c.Name, internalPrefix) {
+		if c.Name == token.TextNone || c.Hidden || strings.HasPrefix(c.Name, console.InternalPrefix) {
 			continue
 		}
 		b.WriteString(c.Name)
-		b.WriteByte(tab)
+		b.WriteByte(token.CharTab)
 		b.WriteString(c.Description)
-		b.WriteByte(newline)
+		b.WriteByte(token.CharNewline)
 	}
 	return b.Bytes()
 }
 
 func Names(listing []byte) []string {
 	var out []string
-	_, body, _ := bytes.Cut(listing, []byte{newline})
+	_, body, _ := bytes.Cut(listing, []byte{token.CharNewline})
 	for len(body) > 0 {
-		line, rest, _ := bytes.Cut(body, []byte{newline})
+		line, rest, _ := bytes.Cut(body, []byte{token.CharNewline})
 		body = rest
-		name, _, _ := bytes.Cut(line, []byte{tab})
+		name, _, _ := bytes.Cut(line, []byte{token.CharTab})
 		out = append(out, string(name))
 	}
 	return out
@@ -173,24 +187,24 @@ func Namespaces(listing []byte) []string {
 func Namespace(listing []byte, namespace string) []byte {
 	prefix := []byte(namespace + console.NamespaceSeparator)
 	var b bytes.Buffer
-	_, body, _ := bytes.Cut(listing, []byte{newline})
+	_, body, _ := bytes.Cut(listing, []byte{token.CharNewline})
 	for len(body) > 0 {
-		line, rest, _ := bytes.Cut(body, []byte{newline})
+		line, rest, _ := bytes.Cut(body, []byte{token.CharNewline})
 		body = rest
 		if bytes.HasPrefix(line, prefix) {
 			if b.Len() == 0 {
 				b.WriteString(TitleNamespace)
-				b.WriteByte(newline)
+				b.WriteByte(token.CharNewline)
 			}
 			b.Write(line)
-			b.WriteByte(newline)
+			b.WriteByte(token.CharNewline)
 		}
 	}
 	return b.Bytes()
 }
 
 func PathLike(key string) bool {
-	for _, segment := range strings.FieldsFunc(key, func(r rune) bool { return r == '-' || r == '_' }) {
+	for _, segment := range strings.FieldsFunc(key, func(r rune) bool { return r == token.CharMinus || r == token.CharUnderscore }) {
 		if slices.Contains(pathSegments, segment) {
 			return true
 		}
@@ -206,7 +220,7 @@ func Hints(o *console.Option) string {
 	if o.Multiple {
 		b.WriteString(hintRepeatable)
 	}
-	if o.Default != "" {
+	if o.Default != token.TextNone {
 		b.WriteString(hintDefault)
 		b.WriteString(o.Default)
 		b.WriteString(hintClose)
@@ -228,7 +242,7 @@ func ScanPriorWords(prior []string, takesValue func(string) bool) (int, bool) {
 			consumed = takesValue(w)
 			continue
 		}
-		if w != "" && w != console.EndOfOptions {
+		if w != token.TextNone && w != console.EndOfOptions {
 			filled++
 		}
 	}
@@ -238,7 +252,7 @@ func ScanPriorWords(prior []string, takesValue func(string) bool) (int, bool) {
 func OptionUsed(prior []string, flags []string) bool {
 	for _, w := range prior {
 		for _, flag := range flags {
-			if flag == "" {
+			if flag == token.TextNone {
 				continue
 			}
 			if w == flag || (strings.HasPrefix(w, flag) && strings.HasPrefix(w[len(flag):], console.ValueSeparator)) {
@@ -250,7 +264,7 @@ func OptionUsed(prior []string, flags []string) bool {
 }
 
 func withPassthrough(cmd *console.Command) []console.Option {
-	if cmd.Name != testCommand {
+	if cmd.Name != console.TestCommand {
 		return cmd.Options
 	}
 	options := slices.Clip(cmd.Options)
@@ -269,7 +283,7 @@ func (l *line) title(multi bool, title string) {
 		l.b.WriteString(MultiPrefix)
 	}
 	l.b.WriteString(title)
-	l.b.WriteByte(newline)
+	l.b.WriteByte(token.CharNewline)
 }
 
 func (l *line) reserve(values []string, perItem int) {
@@ -283,11 +297,11 @@ func (l *line) reserve(values []string, perItem int) {
 func (l *line) item(parts ...string) {
 	for i, p := range parts {
 		if i == len(parts)-1 && i > 0 {
-			l.b.WriteByte(tab)
+			l.b.WriteByte(token.CharTab)
 		}
 		l.b.WriteString(p)
 	}
-	l.b.WriteByte(newline)
+	l.b.WriteByte(token.CharNewline)
 }
 
 func Args(l Line, cmd *console.Command, values Values) []byte {
@@ -344,7 +358,7 @@ func Args(l Line, cmd *console.Command, values Values) []byte {
 	out.title(false, TitleArgs)
 	position := 0
 	emitted := false
-	firstEmpty := ""
+	firstEmpty := token.TextNone
 	for _, a := range cmd.Arguments {
 		if a.Name == commandArgument {
 			continue
@@ -355,7 +369,7 @@ func Args(l Line, cmd *console.Command, values Values) []byte {
 			continue
 		}
 		vals := values.Static(console.Ref{Kind: console.KindArgument, Name: a.Name})
-		if len(vals) == 0 && firstEmpty == "" {
+		if len(vals) == 0 && firstEmpty == token.TextNone {
 			firstEmpty = a.Name
 		}
 		out.reserve(vals, len(argValueOpen)+len(a.Name)+len(argValueClose)+2)
@@ -364,7 +378,7 @@ func Args(l Line, cmd *console.Command, values Values) []byte {
 			out.item(v, argValueOpen+a.Name+argValueClose)
 		}
 	}
-	if !emitted && firstEmpty != "" && !optionish {
+	if !emitted && firstEmpty != token.TextNone && !optionish {
 		for _, v := range values.Native(nativeArgumentPrefix + firstEmpty) {
 			out.item(v, argValueOpen+firstEmpty+argValueClose)
 		}
@@ -378,14 +392,14 @@ func Args(l Line, cmd *console.Command, values Values) []byte {
 		if !o.Multiple && OptionUsed(l.Prior, flags) {
 			continue
 		}
-		eq := ""
+		eq := token.TextNone
 		if o.AcceptValue {
 			eq = console.ValueSeparator
 		}
 		desc := o.Description + Hints(o)
-		shortcutPrefix := ""
+		shortcutPrefix := token.TextNone
 		if len(o.Shortcuts) > 0 {
-			shortcutPrefix = "(" + strings.Join(flags[1:], "|") + ") "
+			shortcutPrefix = shortcutListOpen + strings.Join(flags[1:], shortcutListSeparator) + shortcutListClose
 		}
 		out.item(flags[0], eq, shortcutPrefix+desc)
 		for _, s := range flags[1:] {

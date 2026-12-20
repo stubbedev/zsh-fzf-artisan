@@ -1,0 +1,3 @@
+Artisan --mode
+--mode=fast	value for --mode
+--mode=slow	value for --mode

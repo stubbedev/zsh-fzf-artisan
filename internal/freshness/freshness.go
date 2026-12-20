@@ -8,6 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stubbedev/php-parser-go/token"
+
+	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
@@ -15,18 +18,20 @@ const (
 	gitDir       = ".git"
 	gitHead      = "HEAD"
 	gitdirPrefix = "gitdir:"
-	envPrefix    = ".env."
+
+	stampSeparator = token.CharTab
+	stampEnd       = token.CharNewline
 )
 
 var (
 	commandFiles = []string{
-		project.Manifest, "composer.lock", "vendor/composer/installed.json", project.ConsoleRoutes, "bootstrap/app.php",
-		"bootstrap/providers.php", "config/app.php", "app/Console/Kernel.php",
+		project.Manifest, autoload.Lockfile, autoload.Installed, project.ConsoleRoutes, project.BootstrapApp,
+		project.BootstrapProviders, project.AppConfig, project.ConsoleKernel,
 	}
 	catalogDirs = []string{
-		"config", "tests", "database/migrations", "database/seeders", "app/Models", "app/Providers", "app/Events", "routes",
+		project.ConfigDir, project.TestsDir, project.MigrationsDir, project.SeedersDir, project.ModelsDir, project.ProvidersDir, project.EventsDir, project.RoutesDir,
 	}
-	catalogFiles = []string{"phpunit.xml", "phpunit.xml.dist", "phpunit.dist.xml", "vendor/composer/installed.json"}
+	catalogFiles = []string{project.PhpunitXML, project.PhpunitXMLDist, project.PhpunitDistXML, autoload.Installed}
 )
 
 type newest struct{ t time.Time }
@@ -71,7 +76,7 @@ func CatalogSources(p project.Project) time.Time {
 	}
 	if entries, err := os.ReadDir(p.Dir); err == nil {
 		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), envPrefix) {
+			if strings.HasPrefix(e.Name(), project.EnvPrefix) {
 				if info, err := e.Info(); err == nil {
 					n.offer(info.ModTime(), true)
 				}
@@ -155,18 +160,18 @@ func Stamp(paths []string) []byte {
 			stamp = t.UnixNano()
 		}
 		b = strconv.AppendInt(b, stamp, 10)
-		b = append(b, '\t')
+		b = append(b, stampSeparator)
 		b = append(b, p...)
-		b = append(b, '\n')
+		b = append(b, stampEnd)
 	}
 	return b
 }
 
 func Changed(stamps []byte) bool {
 	for len(stamps) > 0 {
-		line, rest, _ := bytes.Cut(stamps, []byte{'\n'})
+		line, rest, _ := bytes.Cut(stamps, []byte{stampEnd})
 		stamps = rest
-		num, path, ok := bytes.Cut(line, []byte{'\t'})
+		num, path, ok := bytes.Cut(line, []byte{stampSeparator})
 		if !ok {
 			return true
 		}

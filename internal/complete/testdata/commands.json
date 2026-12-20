@@ -1,0 +1,21 @@
+{"commands":[
+ {"name":"app:sync","description":"","hidden":false,"definition":{
+   "arguments":{
+     "command":{"name":"command","is_required":true,"is_array":false,"description":"","default":null},
+     "source":{"name":"source","is_required":true,"is_array":false,"description":"","default":null},
+     "target":{"name":"target","is_required":false,"is_array":false,"description":"","default":null},
+     "rest":{"name":"rest","is_required":false,"is_array":true,"description":"","default":null}
+   },
+   "options":{
+     "mode":{"name":"--mode","shortcut":"-m","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"Mode","default":"fast"},
+     "path":{"name":"--path","shortcut":"","accept_value":true,"is_value_required":false,"is_multiple":true,"description":"Paths","default":null},
+     "file":{"name":"--file","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"A file","default":null},
+     "force":{"name":"--force","shortcut":"","accept_value":false,"is_value_required":false,"is_multiple":false,"description":"Force","default":null},
+     "level":{"name":"--level","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"A level","default":null}
+   }}},
+ {"name":"test","description":"","hidden":false,"definition":{
+   "arguments":[],
+   "options":{
+     "parallel":{"name":"--parallel","shortcut":"","accept_value":false,"is_value_required":false,"is_multiple":false,"description":"Parallel","default":null}
+   }}}
+]}

@@ -3,11 +3,13 @@ package console
 import (
 	"strings"
 	"unicode"
+
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
-	tokenOpen          = '{'
-	tokenClose         = '}'
+	tokenOpen          = token.CharLeftBrace
+	tokenClose         = token.CharRightBrace
 	descriptionMarker  = ":"
 	shortcutMarker     = "|"
 	arrayMarker        = "*"
@@ -29,16 +31,16 @@ func ParseSignature(signature string) Command {
 		if end < 0 {
 			break
 		}
-		token := strings.TrimSpace(rest[open+1 : open+1+end])
+		tok := strings.TrimSpace(rest[open+1 : open+1+end])
 		rest = rest[open+1+end+1:]
-		if token == "" {
+		if tok == token.TextNone {
 			continue
 		}
-		if name, ok := strings.CutPrefix(token, OptionPrefix); ok {
+		if name, ok := strings.CutPrefix(tok, OptionPrefix); ok {
 			cmd.Options = append(cmd.Options, parseOptionToken(strings.TrimLeft(name, ShortcutPrefix)))
 			continue
 		}
-		cmd.Arguments = append(cmd.Arguments, parseArgumentToken(token))
+		cmd.Arguments = append(cmd.Arguments, parseArgumentToken(tok))
 	}
 	return cmd
 }
@@ -51,56 +53,56 @@ func signatureName(signature string) string {
 	return s
 }
 
-func splitDescription(token string) (string, string) {
-	for i := 1; i+1 < len(token); i++ {
-		if token[i:i+1] == descriptionMarker && isSpace(token[i-1]) && isSpace(token[i+1]) {
-			return strings.TrimRightFunc(token[:i], unicode.IsSpace), Clean(strings.TrimSpace(token[i+1:]))
+func splitDescription(tok string) (string, string) {
+	for i := 1; i+1 < len(tok); i++ {
+		if tok[i:i+1] == descriptionMarker && isSpace(tok[i-1]) && isSpace(tok[i+1]) {
+			return strings.TrimRightFunc(tok[:i], unicode.IsSpace), Clean(strings.TrimSpace(tok[i+1:]))
 		}
 	}
-	return token, ""
+	return tok, token.TextNone
 }
 
 func isSpace(b byte) bool { return unicode.IsSpace(rune(b)) }
 
-func parseArgumentToken(token string) Argument {
-	token, desc := splitDescription(token)
+func parseArgumentToken(tok string) Argument {
+	tok, desc := splitDescription(tok)
 	a := Argument{Description: desc}
 	switch {
-	case strings.HasSuffix(token, optionalMarker+arrayMarker):
-		a.Name, a.Array = strings.Trim(token, optionalMarker+arrayMarker), true
-	case strings.HasSuffix(token, arrayMarker):
-		a.Name, a.Array, a.Required = strings.Trim(token, arrayMarker), true, true
-	case strings.HasSuffix(token, optionalMarker):
-		a.Name = strings.Trim(token, optionalMarker)
-	case strings.Contains(token, defaultMarker):
-		name, _, _ := strings.Cut(token, defaultMarker)
-		a.Name, a.Array = name, strings.Contains(token, arrayDefaultMarker)
+	case strings.HasSuffix(tok, optionalMarker+arrayMarker):
+		a.Name, a.Array = strings.Trim(tok, optionalMarker+arrayMarker), true
+	case strings.HasSuffix(tok, arrayMarker):
+		a.Name, a.Array, a.Required = strings.Trim(tok, arrayMarker), true, true
+	case strings.HasSuffix(tok, optionalMarker):
+		a.Name = strings.Trim(tok, optionalMarker)
+	case strings.Contains(tok, defaultMarker):
+		name, _, _ := strings.Cut(tok, defaultMarker)
+		a.Name, a.Array = name, strings.Contains(tok, arrayDefaultMarker)
 	default:
-		a.Name, a.Required = token, true
+		a.Name, a.Required = tok, true
 	}
 	return a
 }
 
-func parseOptionToken(token string) Option {
-	token, desc := splitDescription(token)
+func parseOptionToken(tok string) Option {
+	tok, desc := splitDescription(tok)
 	o := Option{Description: desc}
-	if short, long, ok := strings.Cut(token, shortcutMarker); ok {
+	if short, long, ok := strings.Cut(tok, shortcutMarker); ok {
 		o.Shortcuts = SplitShortcuts(strings.TrimSpace(short))
-		token = strings.TrimSpace(long)
+		tok = strings.TrimSpace(long)
 	}
 	switch {
-	case strings.HasSuffix(token, defaultMarker):
-		o.Name, o.AcceptValue = strings.TrimRight(token, defaultMarker), true
-	case strings.HasSuffix(token, arrayDefaultMarker):
-		o.Name, o.AcceptValue, o.Multiple = strings.TrimSuffix(token, arrayDefaultMarker), true, true
-	case strings.Contains(token, arrayDefaultMarker):
-		name, _, _ := strings.Cut(token, arrayDefaultMarker)
+	case strings.HasSuffix(tok, defaultMarker):
+		o.Name, o.AcceptValue = strings.TrimRight(tok, defaultMarker), true
+	case strings.HasSuffix(tok, arrayDefaultMarker):
+		o.Name, o.AcceptValue, o.Multiple = strings.TrimSuffix(tok, arrayDefaultMarker), true, true
+	case strings.Contains(tok, arrayDefaultMarker):
+		name, _, _ := strings.Cut(tok, arrayDefaultMarker)
 		o.Name, o.AcceptValue, o.Multiple = name, true, true
-	case strings.Contains(token, defaultMarker):
-		name, def, _ := strings.Cut(token, defaultMarker)
+	case strings.Contains(tok, defaultMarker):
+		name, def, _ := strings.Cut(tok, defaultMarker)
 		o.Name, o.AcceptValue, o.Default = name, true, def
 	default:
-		o.Name = token
+		o.Name = tok
 	}
 	return o
 }

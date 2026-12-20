@@ -1,0 +1,3 @@
+MULTI	Artisan --path
+--path=a.php	value for --path
+--path=b.php	value for --path

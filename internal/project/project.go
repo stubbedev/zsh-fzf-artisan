@@ -9,23 +9,42 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
-	ArtisanFile   = "artisan"
-	AppDir        = "app"
-	Manifest      = "composer.json"
-	ConsoleRoutes = "routes/console.php"
-	VendorDir     = "vendor"
-	phpExt        = ".php"
-	nodeModules   = "node_modules"
+	ArtisanFile        = "artisan"
+	AppDir             = "app"
+	Manifest           = "composer.json"
+	ConsoleRoutes      = "routes/console.php"
+	VendorDir          = "vendor"
+	ConfigDir          = "config"
+	TestsDir           = "tests"
+	RoutesDir          = "routes"
+	MigrationsDir      = "database/migrations"
+	SeedersDir         = "database/seeders"
+	ModelsDir          = "app/Models"
+	ProvidersDir       = "app/Providers"
+	EventsDir          = "app/Events"
+	BootstrapApp       = "bootstrap/app.php"
+	BootstrapProviders = "bootstrap/providers.php"
+	AppConfig          = "config/app.php"
+	ConsoleKernel      = "app/Console/Kernel.php"
+	EnvPrefix          = ".env."
+	PhpunitXML         = "phpunit.xml"
+	PhpunitXMLDist     = "phpunit.xml.dist"
+	PhpunitDistXML     = "phpunit.dist.xml"
+	nodeModules        = "node_modules"
+	hiddenPrefix       = string(rune(token.CharDot))
 
 	errResolve  = "resolving %s: %w"
 	errManifest = "reading the autoload roots of %s: %w"
-	errMissing  = "no %s file in %s or any parent directory"
+	errMissing  = "no %s file in %s or any parent directory: %w"
+	errNotFound = ArtisanFile + " not found"
 )
 
-var ErrNotFound = errors.New("artisan not found")
+var ErrNotFound = errors.New(errNotFound)
 
 type Project struct {
 	Dir     string
@@ -47,7 +66,7 @@ func Find(cwd string) (Project, error) {
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return Project{}, fmt.Errorf(errMissing+": %w", ArtisanFile, cwd, ErrNotFound)
+			return Project{}, fmt.Errorf(errMissing, ArtisanFile, cwd, ErrNotFound)
 		}
 		dir = parent
 	}
@@ -95,7 +114,7 @@ func (p Project) SourceRoots() ([]string, error) {
 
 func inProject(dir, root string) bool {
 	rel, err := filepath.Rel(dir, root)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if err != nil || rel == token.TextParentDir || strings.HasPrefix(rel, token.TextParentDir+string(filepath.Separator)) {
 		return false
 	}
 	first, _, _ := strings.Cut(rel, string(filepath.Separator))
@@ -103,10 +122,10 @@ func inProject(dir, root string) bool {
 }
 
 func Ignored(name string) bool {
-	return strings.HasPrefix(name, ".") || name == VendorDir || name == nodeModules
+	return strings.HasPrefix(name, hiddenPrefix) || name == VendorDir || name == nodeModules
 }
 
-func IsPHP(name string) bool { return strings.HasSuffix(name, phpExt) }
+func IsPHP(name string) bool { return strings.HasSuffix(name, token.TextSourceExtension) }
 
 func WalkPHP(dir string, visit func(path string)) {
 	f, err := os.Open(dir)

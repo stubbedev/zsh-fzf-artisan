@@ -1,0 +1,4 @@
+Artisan Args
+app:sync	<command_name> value
+help	<command_name> value
+list	<command_name> value

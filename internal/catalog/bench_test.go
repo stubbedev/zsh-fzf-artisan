@@ -4,14 +4,22 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"
 )
 
+const (
+	benchPrefixCases = "bench_prefixes.cases"
+	benchPrefixes    = 2
+)
+
 func BenchmarkValuesLargeSet(b *testing.B) {
+	prefixes := casefile.Fixed(b, benchPrefixCases, benchPrefixes)[0]
+	testPrefix, keyPrefix := prefixes[0], prefixes[1]
 	var c catalog.Catalog
 	for i := range 22000 {
-		c[catalog.Tests] = append(c[catalog.Tests], "it handles the case number "+strconv.Itoa(i))
-		c[catalog.ConfigKeys] = append(c[catalog.ConfigKeys], "app.key"+strconv.Itoa(i%2000))
+		c[catalog.Tests] = append(c[catalog.Tests], testPrefix+strconv.Itoa(i))
+		c[catalog.ConfigKeys] = append(c[catalog.ConfigKeys], keyPrefix+strconv.Itoa(i%2000))
 	}
 	data := c.Encode()
 	b.ReportAllocs()

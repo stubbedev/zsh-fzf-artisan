@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 type Locator interface {
@@ -55,7 +57,7 @@ func (l *Library) Class(fqn string) (*File, ClassLike, bool) {
 		e = l.load(fqn)
 		l.classes[key] = e
 	}
-	if e.path != "" {
+	if e.path != token.TextNone {
 		l.deps[e.path] = struct{}{}
 	}
 	return e.file, e.class, e.ok
@@ -63,7 +65,7 @@ func (l *Library) Class(fqn string) (*File, ClassLike, bool) {
 
 func (l *Library) load(fqn string) classEntry {
 	path := l.locator.Locate(fqn)
-	if path == "" {
+	if path == token.TextNone {
 		return classEntry{}
 	}
 	f, err := l.Open(path)

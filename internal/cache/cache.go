@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
@@ -28,6 +30,9 @@ const (
 	nativeSeparator = "_"
 	tempPrefix      = "."
 	tempSuffix      = ".tmp"
+	tempPidMark     = string(rune(token.CharDot))
+	keySeparator    = "\x00"
+	hashPad         = "0"
 	dirMode         = 0o700
 	fileMode        = 0o600
 
@@ -42,16 +47,16 @@ const (
 type Dir string
 
 func Resolve(lookup func(string) (string, bool)) (Dir, error) {
-	if v, ok := lookup(EnvDir); ok && v != "" {
+	if v, ok := lookup(EnvDir); ok && v != token.TextNone {
 		return Dir(v), nil
 	}
-	if v, ok := lookup(envXDG); ok && v != "" {
+	if v, ok := lookup(envXDG); ok && v != token.TextNone {
 		return Dir(filepath.Join(v, appDir)), nil
 	}
-	if v, ok := lookup(envHome); ok && v != "" {
+	if v, ok := lookup(envHome); ok && v != token.TextNone {
 		return Dir(filepath.Join(v, homeSubdir, appDir)), nil
 	}
-	return "", fmt.Errorf(errNoHome, EnvDir, envXDG, envHome)
+	return token.TextNone, fmt.Errorf(errNoHome, EnvDir, envXDG, envHome)
 }
 
 func (d Dir) Ensure() error {
@@ -67,7 +72,7 @@ type Project struct {
 }
 
 func (d Dir) Project(projectDir, version string) Project {
-	return Project{dir: d, Key: Hash(projectDir + "\x00" + version)}
+	return Project{dir: d, Key: Hash(projectDir + keySeparator + version)}
 }
 
 func (p Project) Dir() Dir { return p.dir }
@@ -77,7 +82,7 @@ func (p Project) Path(suffix string) string {
 }
 
 func (p Project) NativePath(command, key string) string {
-	return filepath.Join(string(p.dir), p.Key+nativeSeparator+Hash(command+"\x00"+key)+SuffixNative)
+	return filepath.Join(string(p.dir), p.Key+nativeSeparator+Hash(command+keySeparator+key)+SuffixNative)
 }
 
 func Hash(s string) string {
@@ -87,11 +92,11 @@ func Hash(s string) string {
 		h *= 0x100000001b3
 	}
 	out := strconv.FormatUint(h, 16)
-	return strings.Repeat("0", 16-len(out)) + out
+	return strings.Repeat(hashPad, 16-len(out)) + out
 }
 
 func WriteAtomic(path string, data []byte) error {
-	tmp := filepath.Join(filepath.Dir(path), tempPrefix+filepath.Base(path)+"."+strconv.Itoa(os.Getpid())+tempSuffix)
+	tmp := filepath.Join(filepath.Dir(path), tempPrefix+filepath.Base(path)+tempPidMark+strconv.Itoa(os.Getpid())+tempSuffix)
 	if err := os.WriteFile(tmp, data, fileMode); err != nil {
 		return fmt.Errorf(errWrite, path, err)
 	}

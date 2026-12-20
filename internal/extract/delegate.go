@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
@@ -16,6 +17,8 @@ const (
 	fnResolve   = "resolve"
 	methodMake  = "make"
 	methodMakeW = "makewith"
+
+	paramAbstract = "abstract"
 )
 
 type delegation struct {
@@ -35,7 +38,7 @@ func (d delegation) key() string {
 		b.WriteByte(0)
 		if d.set[i] {
 			b.WriteString(r.Kind.String())
-			b.WriteByte(':')
+			b.WriteByte(token.CharColon)
 			b.WriteString(r.Name)
 		}
 	}
@@ -43,7 +46,7 @@ func (d delegation) key() string {
 }
 
 func (a *analysis) recordDelegation(class, method string, args ast.ArgList) {
-	if a.collect || a.depth >= maxDelegation || class == "" || method == "" {
+	if a.collect || a.depth >= maxDelegation || class == token.TextNone || method == token.TextNone {
 		return
 	}
 	d := delegation{class: class, method: strings.ToLower(method), depth: a.depth}
@@ -74,19 +77,19 @@ func (a *analysis) receiverClass(e ast.Expr) string {
 		call := ast.Narrow[ast.Call](e)
 		switch f.Function(call) {
 		case fnApp, fnResolve:
-			return a.classArg(f.Arg(call.Args(), 0, "abstract"))
+			return a.classArg(f.Arg(call.Args(), 0, paramAbstract))
 		}
 	case ast.KindMethodCall:
 		call := ast.Narrow[ast.MethodCall](e)
 		switch strings.ToLower(f.Identifier(call.Name())) {
 		case methodMake, methodMakeW:
-			return a.classArg(f.Arg(call.Args(), 0, "abstract"))
+			return a.classArg(f.Arg(call.Args(), 0, paramAbstract))
 		}
 	case ast.KindStaticCall:
 		call := ast.Narrow[ast.StaticCall](e)
 		switch strings.ToLower(f.Identifier(call.Name())) {
 		case methodMake, methodMakeW:
-			return a.classArg(f.Arg(call.Args(), 0, "abstract"))
+			return a.classArg(f.Arg(call.Args(), 0, paramAbstract))
 		}
 	case ast.KindPropertyFetch:
 		fetch := ast.Narrow[ast.PropertyFetch](e)
@@ -98,12 +101,12 @@ func (a *analysis) receiverClass(e ast.Expr) string {
 			return b.class
 		}
 	}
-	return ""
+	return token.TextNone
 }
 
 func (a *analysis) concrete(name string) string {
-	if name == "" || phpsrc.IsRelativeClass(name) {
-		return ""
+	if name == token.TextNone || phpsrc.IsRelativeClass(name) {
+		return token.TextNone
 	}
 	return name
 }
@@ -111,7 +114,7 @@ func (a *analysis) concrete(name string) string {
 func (a *analysis) classArg(e ast.Expr) string {
 	fetch, ok := ast.As[ast.ClassConstFetch](e)
 	if !ok || a.file.Identifier(fetch.Name()) != phpsrc.ClassKeyword {
-		return ""
+		return token.TextNone
 	}
 	return a.concrete(a.file.Class(fetch.Class()))
 }
@@ -122,18 +125,18 @@ func (a *analysis) typeClass(t ast.Type) string {
 	}
 	named, ok := ast.As[ast.NamedType](t)
 	if !ok {
-		return ""
+		return token.TextNone
 	}
 	r, ok := a.file.Lookup(named.Name().Node())
 	if !ok {
-		return ""
+		return token.TextNone
 	}
 	return r.Name
 }
 
 func (a *analysis) propertyClass(name string) string {
 	if !a.hasClass {
-		return ""
+		return token.TextNone
 	}
 	want := phpsrc.VariablePrefix + name
 	for _, m := range a.class.Members.All() {
@@ -157,7 +160,7 @@ func (a *analysis) propertyClass(name string) string {
 			}
 		}
 	}
-	return ""
+	return token.TextNone
 }
 
 func delegate(lib *phpsrc.Library, d delegation, out Values) []delegation {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/composer"
 	"github.com/stubbedev/php-parser-go/hostfs"
+	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
@@ -19,14 +20,12 @@ const (
 	FrameworkPackage = "laravel/framework"
 	ConsolePackage   = "symfony/console"
 
-	appNamespace = `App\`
-	appDir       = "app"
+	appNamespace = "App" + token.TextNamespaceSeparator
 
-	namespaceSeparator = `\`
-	phpExtension       = ".php"
-
-	composerDir   = "composer"
-	installedJSON = "installed.json"
+	ComposerDir   = "composer"
+	InstalledFile = "installed.json"
+	Lockfile      = "composer.lock"
+	Installed     = project.VendorDir + token.TextPathSeparator + ComposerDir + token.TextPathSeparator + InstalledFile
 
 	errLoad      = "loading composer autoload for %s: %w"
 	errInstalled = "reading %s: %w"
@@ -49,17 +48,17 @@ func Load(projectDir string) (*Autoload, error) {
 }
 
 func (a *Autoload) Locate(fqn string) string {
-	fqn = strings.TrimPrefix(fqn, namespaceSeparator)
+	fqn = strings.TrimPrefix(fqn, token.TextNamespaceSeparator)
 	if a.composer == nil {
 		rel, ok := strings.CutPrefix(fqn, appNamespace)
 		if !ok {
-			return ""
+			return token.TextNone
 		}
-		return filepath.Join(a.projectDir, appDir, filepath.FromSlash(strings.ReplaceAll(rel, namespaceSeparator, "/"))+phpExtension)
+		return filepath.Join(a.projectDir, project.AppDir, filepath.FromSlash(strings.ReplaceAll(rel, token.TextNamespaceSeparator, token.TextPathSeparator))+token.TextSourceExtension)
 	}
-	first := ""
+	first := token.TextNone
 	for candidate := range a.composer.Candidates(fqn) {
-		if first == "" {
+		if first == token.TextNone {
 			first = candidate
 		}
 		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
@@ -99,7 +98,7 @@ type installedPackage struct {
 }
 
 func (a *Autoload) InstalledPath() string {
-	return filepath.Join(a.VendorDir(), composerDir, installedJSON)
+	return filepath.Join(a.VendorDir(), ComposerDir, InstalledFile)
 }
 
 func (a *Autoload) Packages() ([]Package, error) {
@@ -119,11 +118,11 @@ func (a *Autoload) Packages() ([]Package, error) {
 		}
 		file.Packages = legacy
 	}
-	base := filepath.Join(a.VendorDir(), composerDir)
+	base := filepath.Join(a.VendorDir(), ComposerDir)
 	out := make([]Package, 0, len(file.Packages))
 	for _, p := range file.Packages {
 		dir := filepath.Join(a.VendorDir(), filepath.FromSlash(p.Name))
-		if p.InstallPath != "" {
+		if p.InstallPath != token.TextNone {
 			dir = filepath.Clean(filepath.Join(base, filepath.FromSlash(p.InstallPath)))
 		}
 		out = append(out, Package{Name: p.Name, Dir: dir, Providers: p.Extra.Laravel.Providers, Requires: p.Require})

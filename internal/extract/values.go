@@ -7,13 +7,14 @@ import (
 	"unicode"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/snapshot"
 )
 
 type Values map[console.Ref][]string
 
 func (v Values) Add(ref console.Ref, values ...string) {
 	for _, value := range values {
-		if !strings.ContainsFunc(value, isWordRune) || strings.ContainsAny(value, "\t\n\r") {
+		if !strings.ContainsFunc(value, isWordRune) || strings.ContainsAny(value, snapshot.FieldBreaks) {
 			continue
 		}
 		if !slices.Contains(v[ref], value) {
@@ -39,8 +40,8 @@ func (v Values) Refs() []console.Ref {
 }
 
 const (
-	codecSeparator = "\t"
-	codecNewline   = "\n"
+	codecSeparator = string(rune(snapshot.FieldSeparator))
+	codecNewline   = string(rune(snapshot.RecordSeparator))
 )
 
 func (v Values) AppendEncoded(b []byte, command string) []byte {

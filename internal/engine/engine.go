@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stubbedev/php-parser-go/token"
+
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"
@@ -180,7 +182,7 @@ func (s *session) complete(req complete.Request) ([]byte, error) {
 	if line.AtCommand() {
 		return s.snap.Commands, nil
 	}
-	if line.Command == "" {
+	if line.Command == token.TextNone {
 		return complete.Args(line, &complete.Application, &valueSource{s: s, req: req}), nil
 	}
 	cmd, found := console.Lookup(s.snap.Defs, line.Command)
@@ -301,7 +303,7 @@ func (v *valueSource) Native(key string) []string {
 	var b []byte
 	for _, value := range values {
 		b = append(b, value...)
-		b = append(b, '\n')
+		b = append(b, token.CharNewline)
 	}
 	v.s.warn(e.cfg.Cache.Ensure())
 	v.s.warn(cache.WriteAtomic(path, b))
@@ -311,7 +313,7 @@ func (v *valueSource) Native(key string) []string {
 func lines(data []byte) []string {
 	var out []string
 	for len(data) > 0 {
-		line, rest, _ := bytes.Cut(data, []byte{'\n'})
+		line, rest, _ := bytes.Cut(data, []byte{token.CharNewline})
 		data = rest
 		if len(line) > 0 {
 			out = append(out, string(line))

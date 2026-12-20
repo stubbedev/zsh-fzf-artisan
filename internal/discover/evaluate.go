@@ -8,6 +8,7 @@ import (
 	"github.com/stubbedev/php-parser-go/ast"
 	"github.com/stubbedev/php-parser-go/token"
 
+	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 )
 
@@ -18,13 +19,13 @@ const (
 	callSetDescription = "setdescription"
 	callSetHidden      = "sethidden"
 	callSetAliases     = "setaliases"
-	callAddArgument    = "addargument"
-	callAddOption      = "addoption"
 	callSetDefault     = "setdefault"
-	callGetOption      = "getoption"
 
 	fnClassUses = "class_uses_recursive"
-	fnInArray   = "in_array"
+
+	paramObject = "object"
+
+	keySeparator = "\x00"
 
 	maxCallDepth = 16
 	maxDeref     = 8
@@ -181,7 +182,7 @@ func (e *evaluator) find(from int, name string) (int, *phpsrc.File, ast.Method, 
 }
 
 func (e *evaluator) traitMethod(trait, name string, depth int) traitHit {
-	key := strings.ToLower(trait) + "\x00" + strings.ToLower(name)
+	key := strings.ToLower(trait) + keySeparator + strings.ToLower(name)
 	if hit, ok := e.cache[key]; ok {
 		return hit
 	}
@@ -209,7 +210,7 @@ func (e *evaluator) call(from int, name string, depth int) {
 	if !ok {
 		return
 	}
-	key := f.Path + "\x00" + strings.ToLower(name)
+	key := f.Path + keySeparator + strings.ToLower(name)
 	if e.active[key] {
 		return
 	}
@@ -281,10 +282,10 @@ func (e *evaluator) foreach(fr frame, loop ast.Foreach) {
 	for _, it := range arr.Items().All() {
 		inner := fr
 		inner.binds = maps.Clone(fr.binds)
-		if keyVar != "" {
+		if keyVar != token.TextNone {
 			inner.binds[keyVar] = value{subject.f, it.Key()}
 		}
-		if valueVar != "" {
+		if valueVar != token.TextNone {
 			inner.binds[valueVar] = value{subject.f, it.Value()}
 		}
 		e.walk(inner, loop.Body().Node())
@@ -318,10 +319,10 @@ func (e *evaluator) cond(fr frame, x ast.Expr) tristate {
 		}
 	case ast.KindCall:
 		call := ast.Narrow[ast.Call](x)
-		if f.Function(call) != fnInArray || !e.usesOfThis(fr, f.Arg(call.Args(), 1, "haystack")) {
+		if f.Function(call) != phpsrc.FnInArray || !e.usesOfThis(fr, f.Arg(call.Args(), 1, phpsrc.ParamHaystack)) {
 			return unknown
 		}
-		if name, ok := e.text(fr, value{f, f.Arg(call.Args(), 0, "needle")}); ok {
+		if name, ok := e.text(fr, value{f, f.Arg(call.Args(), 0, phpsrc.ParamNeedle)}); ok {
 			return known(e.traits[strings.ToLower(name)])
 		}
 	}
@@ -330,7 +331,7 @@ func (e *evaluator) cond(fr frame, x ast.Expr) tristate {
 
 func (e *evaluator) usesOfThis(fr frame, x ast.Expr) bool {
 	call, ok := ast.As[ast.Call](x)
-	return ok && fr.f.Function(call) == fnClassUses && fr.f.IsThis(fr.f.Arg(call.Args(), 0, "object"))
+	return ok && fr.f.Function(call) == fnClassUses && fr.f.IsThis(fr.f.Arg(call.Args(), 0, paramObject))
 }
 
 func (e *evaluator) methodCall(fr frame, call ast.MethodCall) {
@@ -360,11 +361,11 @@ func (e *evaluator) methodCall(fr frame, call ast.MethodCall) {
 	case callSetAliases:
 		aliases := p.at(0, propAliases)
 		e.def.aliases.offer(stringList(aliases.f, aliases.e))
-	case callAddArgument:
+	case console.AddArgumentCall:
 		if a, ok := argumentFrom(p); ok {
 			e.def.added = append(e.def.added, a)
 		}
-	case callAddOption:
+	case console.AddOptionCall:
 		if o, ok := optionFrom(p); ok {
 			e.def.addedOpts = append(e.def.addedOpts, o...)
 		}
@@ -390,11 +391,11 @@ func (e *evaluator) staticCall(fr frame, call ast.StaticCall) {
 func (e *evaluator) newExpr(fr frame, n ast.New) {
 	p := e.params(fr, n.Args())
 	switch phpsrc.ShortName(fr.f.Class(n.Class())) {
-	case classInputArgument:
+	case console.InputArgumentClass:
 		if a, ok := argumentFrom(p); ok {
 			e.def.added = append(e.def.added, a)
 		}
-	case classInputOption:
+	case console.InputOptionClass:
 		if o, ok := optionFrom(p); ok {
 			e.def.addedOpts = append(e.def.addedOpts, o...)
 		}
@@ -404,7 +405,7 @@ func (e *evaluator) newExpr(fr frame, n ast.New) {
 func (e *evaluator) setDefault(fr frame, call ast.MethodCall) {
 	f := fr.f
 	target, ok := ast.As[ast.MethodCall](call.Object())
-	if !ok || strings.ToLower(f.Identifier(target.Name())) != callGetOption {
+	if !ok || strings.ToLower(f.Identifier(target.Name())) != console.GetOptionCall {
 		return
 	}
 	option, ok := e.text(fr, value{f, f.Arg(target.Args(), 0, propName)})
@@ -414,7 +415,7 @@ func (e *evaluator) setDefault(fr frame, call ast.MethodCall) {
 	if e.def.defaults == nil {
 		e.def.defaults = map[string]string{}
 	}
-	e.def.defaults[option] = defaultText(e.deref(fr, value{f, f.Arg(call.Args(), 0, "default")}))
+	e.def.defaults[option] = defaultText(e.deref(fr, value{f, f.Arg(call.Args(), 0, phpsrc.ParamDefault)}))
 }
 
 type arrayBound struct {
@@ -488,7 +489,7 @@ func (e *evaluator) property(name string) (value, bool) {
 func (e *evaluator) text(fr frame, v value) (string, bool) {
 	v = e.deref(fr, v)
 	if v.e.IsNil() {
-		return "", false
+		return token.TextNone, false
 	}
 	if s, ok := v.f.Scalar(v.e); ok {
 		return s, true
@@ -503,7 +504,7 @@ func (e *evaluator) text(fr frame, v value) (string, bool) {
 			}
 			s, ok := e.text(fr, value{v.f, part})
 			if !ok {
-				return "", false
+				return token.TextNone, false
 			}
 			b.WriteString(s)
 		}
@@ -511,7 +512,7 @@ func (e *evaluator) text(fr frame, v value) (string, bool) {
 	case ast.KindBinary:
 		bin := ast.Narrow[ast.Binary](v.e)
 		if bin.Op() != token.Dot {
-			return "", false
+			return token.TextNone, false
 		}
 		l, lok := e.text(fr, value{v.f, bin.Left()})
 		r, rok := e.text(fr, value{v.f, bin.Right()})
@@ -526,26 +527,26 @@ func (e *evaluator) text(fr frame, v value) (string, bool) {
 		call := ast.Narrow[ast.Call](v.e)
 		transform, ok := stringFunctions[v.f.Function(call)]
 		if !ok {
-			return "", false
+			return token.TextNone, false
 		}
-		s, ok := e.text(fr, value{v.f, v.f.Arg(call.Args(), 0, "string")})
+		s, ok := e.text(fr, value{v.f, v.f.Arg(call.Args(), 0, phpsrc.ParamString)})
 		return transform(s), ok
 	}
-	return "", false
+	return token.TextNone, false
 }
 
 var stringFunctions = map[string]func(string) string{
-	"strtolower": strings.ToLower,
-	"strtoupper": strings.ToUpper,
-	"trim":       strings.TrimSpace,
-	"ucfirst": func(s string) string {
-		if s == "" {
+	phpsrc.FnStrToLower: strings.ToLower,
+	phpsrc.FnStrToUpper: strings.ToUpper,
+	phpsrc.FnTrim:       strings.TrimSpace,
+	phpsrc.FnUcfirst: func(s string) string {
+		if s == token.TextNone {
 			return s
 		}
 		return strings.ToUpper(s[:1]) + s[1:]
 	},
-	"lcfirst": func(s string) string {
-		if s == "" {
+	phpsrc.FnLcfirst: func(s string) string {
+		if s == token.TextNone {
 			return s
 		}
 		return strings.ToLower(s[:1]) + s[1:]

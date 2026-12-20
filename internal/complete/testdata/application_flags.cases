@@ -1,0 +1,9 @@
+# entries the application option listing must contain
+"\n--help\t"
+"\n-h\t"
+"\n-v\t"
+"\n-vv\t"
+"\n-vvv\t"
+"\n--no-ansi\t"
+"\n-n\t"
+"\n--env=\t"

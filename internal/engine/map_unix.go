@@ -9,14 +9,17 @@ import (
 	"syscall"
 )
 
-const errMap = "mapping %s: %w"
+const (
+	errMap = "mapping %s: %w"
+	opOpen = "open"
+)
 
 func noRelease() error { return nil }
 
 func mapFile(path string) (data []byte, release func() error, err error) {
 	fd, err := openRetry(path)
 	if err != nil {
-		return nil, noRelease, &fs.PathError{Op: "open", Path: path, Err: err}
+		return nil, noRelease, &fs.PathError{Op: opOpen, Path: path, Err: err}
 	}
 	defer func() { err = errors.Join(err, syscall.Close(fd)) }()
 	var st syscall.Stat_t

@@ -1,0 +1,7 @@
+# key want
+path true
+schema-path true
+env_file true
+dir true
+pathfinder false
+mode false

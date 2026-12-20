@@ -1,0 +1,2 @@
+# case-dir command dependency
+enums app/Console/Commands/SyncCommand.php app/Enums/Source.php

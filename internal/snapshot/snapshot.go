@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 type Origin uint8
@@ -15,7 +17,13 @@ const (
 	OriginPHP
 )
 
-var originNames = [...]string{OriginProvisional: "static, php not tried yet", OriginStatic: "static, php failed", OriginPHP: "php"}
+const (
+	originProvisionalName = "static, php not tried yet"
+	originStaticName      = "static, php failed"
+	originPHPName         = "php"
+)
+
+var originNames = [...]string{OriginProvisional: originProvisionalName, OriginStatic: originStaticName, OriginPHP: originPHPName}
 
 func (o Origin) String() string { return originNames[o] }
 
@@ -29,14 +37,24 @@ func originOf(n int64) (Origin, bool) {
 }
 
 const (
+	FieldSeparator  = token.CharTab
+	RecordSeparator = token.CharNewline
+	FieldBreaks     = string(rune(FieldSeparator)) + string(rune(RecordSeparator)) + string(rune(token.CharCarriageReturn))
+)
+
+const (
 	magic     = "artisan-comp-snapshot-2"
 	sections  = 4
 	fieldsLen = 1 + 1 + 3 + sections
 
-	errField = "%w: %w"
+	headerSeparator = token.CharSpace
+	headerEnd       = token.CharNewline
+
+	errField   = "%w: %w"
+	errCorrupt = "corrupt snapshot"
 )
 
-var ErrCorrupt = errors.New("corrupt snapshot")
+var ErrCorrupt = errors.New(errCorrupt)
 
 type Snapshot struct {
 	Origin    Origin
@@ -63,14 +81,14 @@ func (s *Snapshot) Encode() []byte {
 	b.Grow(size)
 	b.WriteString(magic)
 	for _, n := range []int64{int64(s.Origin), s.DefsAt, s.ValuesAt, s.CatalogAt} {
-		b.WriteByte(' ')
+		b.WriteByte(headerSeparator)
 		b.WriteString(strconv.FormatInt(n, 10))
 	}
 	for _, p := range parts {
-		b.WriteByte(' ')
+		b.WriteByte(headerSeparator)
 		b.WriteString(strconv.Itoa(len(p)))
 	}
-	b.WriteByte('\n')
+	b.WriteByte(headerEnd)
 	for _, p := range parts {
 		b.Write(p)
 	}
@@ -78,7 +96,7 @@ func (s *Snapshot) Encode() []byte {
 }
 
 func Decode(data []byte) (Snapshot, error) {
-	header, body, ok := bytes.Cut(data, []byte{'\n'})
+	header, body, ok := bytes.Cut(data, []byte{headerEnd})
 	if !ok {
 		return Snapshot{}, ErrCorrupt
 	}

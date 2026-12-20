@@ -1,11 +1,13 @@
 package discover_test
 
 import (
+	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/discover"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
@@ -13,10 +15,20 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
+const (
+	projectDir   = "testdata/project"
+	commandsFile = "testdata/commands.json"
+	sourcesFile  = "sources"
+	sourceFields = 3
+
+	errCommands = "commands:\n%+v\nwant:\n%+v"
+	errSources  = "sources:\n%v\nwant:\n%v"
+)
+
 func TestDiscover(t *testing.T) {
 	t.Parallel()
 
-	dir, err := filepath.Abs("testdata/project")
+	dir, err := filepath.Abs(projectDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,72 +51,27 @@ func TestDiscover(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []console.Command{
-		{
-			Name: "acme:go", Aliases: []string{"acme:run"}, Description: "Go, acme",
-			Arguments: []console.Argument{{Name: "target", Array: true, Description: "Targets"}},
-			Options: []console.Option{
-				{Name: "color", Shortcuts: []string{"c"}, Description: "Colour output"},
-				{Name: "no-color", Description: `Negate the "--color" option`},
-			},
-		},
-		{
-			Name: "acme:invoke", Description: "Invokable",
-			Arguments: []console.Argument{
-				{Name: "user-name", Description: "Who to greet", Required: true},
-				{Name: "title"},
-				{Name: "tags", Array: true},
-			},
-			Options: []console.Option{
-				{Name: "shout", Shortcuts: []string{"s"}, Description: "Shout it"},
-				{Name: "color"},
-				{Name: "no-color", Description: `Negate the "--color" option`},
-				{Name: "repeat", Description: "Times", Default: "1", AcceptValue: true, ValueRequired: true},
-				{Name: "only", AcceptValue: true, ValueRequired: true, Multiple: true},
-			},
-		},
-		{Name: "acme:sweep", Options: nil},
-		{
-			Name: "billing:charge", Description: "Charge customers",
-			Arguments: []console.Argument{{Name: "tier", Required: true, Description: "The tier"}},
-			Options:   []console.Option{{Name: "dry-run"}},
-		},
-		{Name: "billing:invoice", Options: nil},
-		{Name: "jobs:registered", Options: nil},
-		{
-			Name: "legacy:run", Description: "Run the legacy thing", Hidden: true,
-			Arguments: []console.Argument{{Name: "name", Required: true, Description: "The name"}},
-			Options: []console.Option{
-				{Name: "queue", Shortcuts: []string{"Q"}, Description: "Queues", AcceptValue: true, Multiple: true},
-				{Name: "force", Description: "Force it"},
-				{Name: "limit", Shortcuts: []string{"l"}, Description: "Limit", Default: "10", AcceptValue: true, ValueRequired: true},
-			},
-		},
-		{
-			Name: "mail:send", Description: "Send a marketing email",
-			Arguments: []console.Argument{{Name: "user", Required: true}},
-			Options:   []console.Option{{Name: "queue", AcceptValue: true}},
-		},
+	list, err := os.ReadFile(commandsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := console.DecodeList(list)
+	if err != nil {
+		t.Fatal(err)
 	}
 	for i := range want {
 		want[i].Options = console.WithGlobals(want[i].Options)
 	}
 	if !reflect.DeepEqual(got.Commands, want) {
-		t.Errorf("commands:\n%+v\nwant:\n%+v", got.Commands, want)
+		t.Errorf(errCommands, got.Commands, want)
 	}
 
-	path := func(rel string) string { return filepath.Join(dir, rel) }
-	wantSources := map[string][]extract.Source{
-		"acme:go":         {{Path: path("vendor/acme/pkg/src/Console/AcmeCommand.php")}},
-		"acme:invoke":     {{Path: path("vendor/acme/pkg/src/Console/InvokableCommand.php")}},
-		"acme:sweep":      {{Path: path("vendor/acme/pkg/src/Cli/Sweep.php")}},
-		"billing:charge":  {{Path: path("app/Billing/Console/Commands/ChargeCommand.php")}},
-		"billing:invoice": {{Path: path("Modules/Billing/Console/InvoiceCommand.php")}},
-		"jobs:registered": {{Path: path("app/Jobs/RegisteredCommand.php")}},
-		"legacy:run":      {{Path: path("app/Console/Commands/Legacy.php")}, {Path: path("app/Console/Commands/BaseLegacy.php")}},
-		"mail:send":       {{Path: path("routes/console.php"), Command: "mail:send"}},
+	wantSources := map[string][]extract.Source{}
+	for _, c := range casefile.Fixed(t, sourcesFile, sourceFields) {
+		name, rel, command := c[0], c[1], c[2]
+		wantSources[name] = append(wantSources[name], extract.Source{Path: filepath.Join(dir, rel), Command: command})
 	}
 	if !reflect.DeepEqual(got.Sources, wantSources) {
-		t.Errorf("sources:\n%v\nwant:\n%v", got.Sources, wantSources)
+		t.Errorf(errSources, got.Sources, wantSources)
 	}
 }

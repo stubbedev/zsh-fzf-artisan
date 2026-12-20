@@ -4,25 +4,45 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 )
 
-var routeVerbs = map[string]bool{
-	"get": true, "post": true, "put": true, "patch": true, "delete": true, "options": true, "any": true,
-	"view": true, "redirect": true, "permanentredirect": true, "resource": true, "apiresource": true,
-	"singleton": true, "apisingleton": true,
-}
-
 const (
-	routeMatch    = "match"
-	routeName     = "name"
-	routeAs       = "as"
-	routeGroup    = "group"
-	routePrefix   = "prefix"
-	uriSeparator  = "/"
-	routeMatchURI = 1
+	routeGet               = "get"
+	routePost              = "post"
+	routePut               = "put"
+	routePatch             = "patch"
+	routeDelete            = "delete"
+	routeOptions           = "options"
+	routeAny               = "any"
+	routeView              = "view"
+	routeRedirect          = "redirect"
+	routePermanentRedirect = "permanentredirect"
+	routeResource          = "resource"
+	routeAPIResource       = "apiresource"
+	routeSingleton         = "singleton"
+	routeAPISingleton      = "apisingleton"
+	routeMatch             = "match"
+	routeName              = "name"
+	routeAs                = "as"
+	routeGroup             = "group"
+	routePrefix            = "prefix"
+	nameParam              = "name"
+	prefixParam            = "prefix"
+	routesParam            = "routes"
+	uriParam               = "uri"
+	uriSeparator           = "/"
+	routeNameSeparator     = "."
+	routeMatchURI          = 1
 )
+
+var routeVerbs = map[string]bool{
+	routeGet: true, routePost: true, routePut: true, routePatch: true, routeDelete: true, routeOptions: true, routeAny: true,
+	routeView: true, routeRedirect: true, routePermanentRedirect: true, routeResource: true, routeAPIResource: true,
+	routeSingleton: true, routeAPISingleton: true,
+}
 
 type routeScan struct {
 	f     *phpsrc.File
@@ -70,17 +90,17 @@ func (r routeScan) chain(e ast.Expr, namePrefix, uriPrefix string) {
 	for _, l := range r.links(e) {
 		switch {
 		case l.method == routeName || l.method == routeAs:
-			if s, ok := r.f.String(r.f.Arg(l.args, 0, "name")); ok {
+			if s, ok := r.f.String(r.f.Arg(l.args, 0, nameParam)); ok {
 				name, hasName = s, true
 			}
 		case l.method == routePrefix:
-			prefix, _ = r.f.String(r.f.Arg(l.args, 0, "prefix"))
+			prefix, _ = r.f.String(r.f.Arg(l.args, 0, prefixParam))
 		case l.method == routeGroup:
-			group = r.f.Arg(l.args, 0, "routes")
+			group = r.f.Arg(l.args, 0, routesParam)
 		case l.method == routeMatch:
-			uri, hasURI = r.f.String(r.f.Arg(l.args, routeMatchURI, "uri"))
+			uri, hasURI = r.f.String(r.f.Arg(l.args, routeMatchURI, uriParam))
 		case routeVerbs[l.method]:
-			uri, hasURI = r.f.String(r.f.Arg(l.args, 0, "uri"))
+			uri, hasURI = r.f.String(r.f.Arg(l.args, 0, uriParam))
 		}
 	}
 	if !group.IsNil() {
@@ -92,7 +112,7 @@ func (r routeScan) chain(e ast.Expr, namePrefix, uriPrefix string) {
 		}
 		return
 	}
-	if hasName && namePrefix+name != "" {
+	if hasName && namePrefix+name != token.TextNone {
 		r.names[namePrefix+name] = struct{}{}
 	}
 	if hasURI {
@@ -104,9 +124,9 @@ func joinURI(prefix, uri string) string {
 	prefix = strings.Trim(prefix, uriSeparator)
 	uri = strings.Trim(uri, uriSeparator)
 	switch {
-	case prefix == "":
+	case prefix == token.TextNone:
 		return uri
-	case uri == "":
+	case uri == token.TextNone:
 		return prefix
 	}
 	return prefix + uriSeparator + uri

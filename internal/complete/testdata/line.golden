@@ -1,0 +1,8 @@
+command-word: complete.Line{Command:"", Prior:[]string(nil), Previous:"", Current:"mig"} at command true
+after-the-command: complete.Line{Command:"migrate", Prior:[]string{"--force"}, Previous:"--force", Current:""} at command false
+global-flag-before-the-command: complete.Line{Command:"", Prior:[]string{"-v"}, Previous:"-v", Current:"mig"} at command true
+global-value-before-the-command: complete.Line{Command:"", Prior:[]string{"--env", "local"}, Previous:"local", Current:"mig"} at command true
+global-value-being-typed: complete.Line{Command:"", Prior:[]string{"--env"}, Previous:"--env", Current:""} at command false
+global-option-being-typed: complete.Line{Command:"", Prior:[]string(nil), Previous:"", Current:"--"} at command false
+leading-globals-join-the-prior-words: complete.Line{Command:"migrate", Prior:[]string{"--env=local", "-n", "x"}, Previous:"x", Current:""} at command false
+double-dash-makes-the-next-word-the-command: complete.Line{Command:"migrate", Prior:[]string{"--"}, Previous:"", Current:""} at command false

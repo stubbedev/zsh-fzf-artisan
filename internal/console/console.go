@@ -1,6 +1,10 @@
 package console
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/stubbedev/php-parser-go/token"
+)
 
 const (
 	OptionPrefix       = "--"
@@ -10,6 +14,28 @@ const (
 	NamespaceSeparator = ":"
 	HelpCommand        = "help"
 	ListCommand        = "list"
+	TestCommand        = "test"
+	InternalPrefix     = "_"
+
+	OptionFilter       = "filter"
+	OptionGroup        = "group"
+	OptionExcludeGroup = "exclude-group"
+	OptionTestsuite    = "testsuite"
+
+	InputArgumentClass = "InputArgument"
+	InputOptionClass   = "InputOption"
+	ArgumentAttribute  = `Symfony\Component\Console\Attribute\Argument`
+	OptionAttribute    = `Symfony\Component\Console\Attribute\Option`
+	AddArgumentCall    = "addargument"
+	AddOptionCall      = "addoption"
+	GetOptionCall      = "getoption"
+
+	kindArgumentName = "argument"
+	kindOptionName   = "option"
+
+	kebabSeparator = token.CharMinus
+	snakeSeparator = token.CharUnderscore
+	lowerCaseShift = token.CharLowerA - token.CharUpperA
 )
 
 type Argument struct {
@@ -45,7 +71,7 @@ const (
 	KindOption
 )
 
-var kindNames = [...]string{KindArgument: "argument", KindOption: "option"}
+var kindNames = [...]string{KindArgument: kindArgumentName, KindOption: kindOptionName}
 
 func (k Kind) String() string { return kindNames[k] }
 
@@ -77,15 +103,15 @@ func (o *Option) Flags() []string {
 func Kebab(s string) string {
 	var b strings.Builder
 	for i, r := range s {
-		if r >= 'A' && r <= 'Z' {
+		if r >= token.CharUpperA && r <= token.CharUpperZ {
 			if i > 0 {
-				b.WriteByte('-')
+				b.WriteByte(kebabSeparator)
 			}
-			b.WriteRune(r + ('a' - 'A'))
+			b.WriteRune(r + lowerCaseShift)
 			continue
 		}
-		if r == '_' {
-			b.WriteByte('-')
+		if r == snakeSeparator {
+			b.WriteByte(kebabSeparator)
 			continue
 		}
 		b.WriteRune(r)

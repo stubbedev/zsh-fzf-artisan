@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"iter"
 	"strings"
+
+	"github.com/stubbedev/php-parser-go/token"
+
+	"github.com/stubbedev/zsh-fzf-artisan/internal/snapshot"
 )
 
 const (
@@ -11,8 +15,8 @@ const (
 	recordArgument = 'A'
 	recordOption   = 'O'
 
-	fieldSeparator  = '\t'
-	recordSeparator = '\n'
+	fieldSeparator  = snapshot.FieldSeparator
+	recordSeparator = snapshot.RecordSeparator
 	listSeparator   = "|"
 
 	flagHidden        = 'h'
@@ -187,11 +191,11 @@ func (f *fieldList) at(i int) string {
 	if i < f.n {
 		return f.all[i]
 	}
-	return ""
+	return token.TextNone
 }
 
 func split(s string) []string {
-	if s == "" {
+	if s == token.TextNone {
 		return nil
 	}
 	return strings.Split(s, listSeparator)

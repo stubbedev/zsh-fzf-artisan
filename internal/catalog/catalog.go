@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"strings"
 
+	"github.com/stubbedev/php-parser-go/token"
+
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/snapshot"
 )
 
 type Set uint8
@@ -38,14 +41,42 @@ const (
 	numSets
 )
 
+const (
+	tagModels              = "model"
+	tagSeeders             = "seeder"
+	tagProviders           = "provider"
+	tagConfigKeys          = "configkey"
+	tagQueueConnections    = "qconn"
+	tagDatabaseConnections = "dbconn"
+	tagStores              = "store"
+	tagDisks               = "disk"
+	tagGuards              = "guard"
+	tagTests               = "test"
+	tagMigrations          = "migration"
+	tagEnvironments        = "env"
+	tagEvents              = "event"
+	tagTables              = "table"
+	tagSuites              = "suite"
+	tagGroups              = "group"
+	tagRouteNames          = "route"
+	tagQueues              = "queue"
+	tagRouteURIs           = "uri"
+	tagPublishTags         = "publishtag"
+	tagFrameworkConfigs    = "frameworkconfig"
+	tagPasswordBrokers     = "broker"
+	tagHTTPMethods         = "httpmethod"
+	tagShells              = "shell"
+	tagDescriptorFormats   = "format"
+)
+
 var tags = [numSets]string{
-	Models: "model", Seeders: "seeder", Providers: "provider", ConfigKeys: "configkey",
-	QueueConnections: "qconn", DatabaseConnections: "dbconn", Stores: "store", Disks: "disk",
-	Guards: "guard", Tests: "test", Migrations: "migration", Environments: "env", Events: "event",
-	Tables: "table", Suites: "suite", Groups: "group", RouteNames: "route", Queues: "queue",
-	RouteURIs: "uri", PublishTags: "publishtag", FrameworkConfigs: "frameworkconfig",
-	PasswordBrokers: "broker", HTTPMethods: "httpmethod", Shells: "shell",
-	DescriptorFormats: "format",
+	Models: tagModels, Seeders: tagSeeders, Providers: tagProviders, ConfigKeys: tagConfigKeys,
+	QueueConnections: tagQueueConnections, DatabaseConnections: tagDatabaseConnections, Stores: tagStores, Disks: tagDisks,
+	Guards: tagGuards, Tests: tagTests, Migrations: tagMigrations, Environments: tagEnvironments, Events: tagEvents,
+	Tables: tagTables, Suites: tagSuites, Groups: tagGroups, RouteNames: tagRouteNames, Queues: tagQueues,
+	RouteURIs: tagRouteURIs, PublishTags: tagPublishTags, FrameworkConfigs: tagFrameworkConfigs,
+	PasswordBrokers: tagPasswordBrokers, HTTPMethods: tagHTTPMethods, Shells: tagShells,
+	DescriptorFormats: tagDescriptorFormats,
 }
 
 func setOfTag(tag string) (Set, bool) {
@@ -57,7 +88,17 @@ func setOfTag(tag string) (Set, bool) {
 	return 0, false
 }
 
-var httpMethods = []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"}
+const (
+	methodGet     = "GET"
+	methodPost    = "POST"
+	methodPut     = "PUT"
+	methodPatch   = "PATCH"
+	methodDelete  = "DELETE"
+	methodOptions = "OPTIONS"
+	methodHead    = "HEAD"
+)
+
+var httpMethods = []string{methodGet, methodPost, methodPut, methodPatch, methodDelete, methodOptions, methodHead}
 
 const (
 	cmdDBSeed       = "db:seed"
@@ -66,7 +107,6 @@ const (
 	cmdVendorPub    = "vendor:publish"
 	cmdConfigShow   = "config:show"
 	cmdConfigPub    = "config:publish"
-	cmdTest         = "test"
 	cmdMigrate      = "migrate"
 	cmdRouteList    = "route:list"
 	cmdMakeListener = "make:listener"
@@ -77,6 +117,30 @@ const (
 	cmdCompletion   = "completion"
 
 	wordSeparator = "-"
+
+	refModel      = "model"
+	refParent     = "parent"
+	refClass      = "class"
+	refSeeder     = "seeder"
+	refProvider   = "provider"
+	refTag        = "tag"
+	refConnection = "connection"
+	refDatabase   = "database"
+	refDatabases  = "databases"
+	refStore      = "store"
+	refDisk       = "disk"
+	refGuard      = "guard"
+	refConfig     = "config"
+	refPath       = "path"
+	refExceptPath = "except-path"
+	refMethod     = "method"
+	refEvent      = "event"
+	refTable      = "table"
+	refName       = "name"
+	refQueue      = "queue"
+	refQueues     = "queues"
+	refShell      = "shell"
+	refFormat     = "format"
 )
 
 func For(command string, ref console.Ref) (Set, bool) {
@@ -90,60 +154,60 @@ func For(command string, ref console.Ref) (Set, bool) {
 }
 
 var suffixNouns = map[string]bool{
-	"disk": true, "guard": true, "store": true, "queue": true, "queues": true, "connection": true,
-	"database": true, "table": true, "model": true, "seeder": true,
+	refDisk: true, refGuard: true, refStore: true, refQueue: true, refQueues: true, refConnection: true,
+	refDatabase: true, refTable: true, refModel: true, refSeeder: true,
 }
 
 func forName(command string, ref console.Ref) (Set, bool) {
 	option := ref.Kind == console.KindOption
 	switch ref.Name {
-	case "model":
+	case refModel:
 		return Models, true
-	case "parent":
+	case refParent:
 		return Models, command == cmdMakeCtrl
-	case "class":
+	case refClass:
 		return Seeders, command == cmdDBSeed
-	case "seeder":
+	case refSeeder:
 		return Seeders, true
-	case "provider":
+	case refProvider:
 		return Providers, command == cmdVendorPub
-	case "tag":
+	case refTag:
 		return PublishTags, command == cmdVendorPub
-	case "connection":
+	case refConnection:
 		if command == cmdDB || strings.HasPrefix(command, cmdDBPrefix) {
 			return DatabaseConnections, true
 		}
 		return QueueConnections, true
-	case "database", "databases":
+	case refDatabase, refDatabases:
 		return DatabaseConnections, option
-	case "store":
+	case refStore:
 		return Stores, true
-	case "disk":
+	case refDisk:
 		return Disks, true
-	case "guard":
+	case refGuard:
 		return Guards, true
-	case "config":
+	case refConfig:
 		return ConfigKeys, command == cmdConfigShow
-	case "filter":
-		return Tests, command == cmdTest
-	case "path", "except-path":
+	case console.OptionFilter:
+		return Tests, command == console.TestCommand
+	case refPath, refExceptPath:
 		if command == cmdRouteList {
 			return RouteURIs, true
 		}
-		return Migrations, ref.Name == "path" && strings.HasPrefix(command, cmdMigrate)
-	case "method":
+		return Migrations, ref.Name == refPath && strings.HasPrefix(command, cmdMigrate)
+	case refMethod:
 		return HTTPMethods, command == cmdRouteList
-	case "env":
+	case console.OptionEnv:
 		return Environments, true
-	case "event":
+	case refEvent:
 		return Events, command == cmdMakeListener || command == cmdEventList
-	case "table":
+	case refTable:
 		return Tables, true
-	case "testsuite":
+	case console.OptionTestsuite:
 		return Suites, true
-	case "group", "exclude-group":
-		return Groups, command == cmdTest
-	case "name":
+	case console.OptionGroup, console.OptionExcludeGroup:
+		return Groups, command == console.TestCommand
+	case refName:
 		switch command {
 		case cmdRouteList:
 			return RouteNames, true
@@ -152,13 +216,13 @@ func forName(command string, ref console.Ref) (Set, bool) {
 		case cmdAuthResets:
 			return PasswordBrokers, true
 		}
-	case "queue":
+	case refQueue:
 		return Queues, true
-	case "queues":
+	case refQueues:
 		return Queues, command == cmdQueueMonitor
-	case "shell":
+	case refShell:
 		return Shells, command == cmdCompletion
-	case "format":
+	case refFormat:
 		return DescriptorFormats, command == console.HelpCommand || command == console.ListCommand
 	}
 	return 0, false
@@ -168,8 +232,8 @@ type Catalog [numSets][]string
 
 const (
 	header    = "# catalog\n"
-	separator = "\t"
-	newline   = "\n"
+	separator = string(rune(snapshot.FieldSeparator))
+	newline   = string(rune(snapshot.RecordSeparator))
 )
 
 func (c *Catalog) Encode() []byte {
@@ -177,7 +241,7 @@ func (c *Catalog) Encode() []byte {
 	b.WriteString(header)
 	for s := range numSets {
 		for _, v := range c[s] {
-			if strings.ContainsAny(v, "\t\n\r") || v == "" {
+			if strings.ContainsAny(v, snapshot.FieldBreaks) || v == token.TextNone {
 				continue
 			}
 			b.WriteString(tags[s])

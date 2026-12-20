@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/closures"
@@ -24,12 +25,13 @@ const (
 	laravelCommand = `Illuminate\Console\Command`
 	symfonyCommand = `Symfony\Component\Console\Command\Command`
 	asCommand      = `Symfony\Component\Console\Attribute\AsCommand`
-	bootstrapApp   = "bootstrap/app.php"
-	consoleKernel  = "app/Console/Kernel.php"
 	commandSuffix  = "Command.php"
 	commandsDir    = "Commands"
 	commandDir     = "Command"
 	maxLineage     = 8
+
+	capitalTestsDir = "Tests"
+	stubsDir        = "stubs"
 
 	errRead          = "reading %s: %w"
 	registerCommands = "commands"
@@ -133,7 +135,7 @@ func (d *discoverer) appPaths() ([]string, error) {
 
 func (d *discoverer) registered() []string {
 	var out []string
-	for _, rel := range []string{bootstrapApp, consoleKernel} {
+	for _, rel := range []string{project.BootstrapApp, project.ConsoleKernel} {
 		if f, err := d.in.Library.Open(d.in.Project.Path(rel)); err == nil {
 			out = append(out, d.classFiles(f, f.Tree.Program().Node())...)
 		}
@@ -146,7 +148,7 @@ func (d *discoverer) providerCommands() []string {
 	for _, p := range d.in.Packages {
 		for _, provider := range p.Providers {
 			path := d.in.Library.Locate(provider)
-			if path == "" {
+			if path == token.TextNone {
 				continue
 			}
 			f, err := d.in.Library.Open(path)
@@ -173,7 +175,7 @@ func (d *discoverer) classFiles(f *phpsrc.File, n ast.Node) []string {
 		if !ok || f.Identifier(fetch.Name()) != phpsrc.ClassKeyword {
 			return true
 		}
-		if path := d.in.Library.Locate(f.Class(fetch.Class())); path != "" {
+		if path := d.in.Library.Locate(f.Class(fetch.Class())); path != token.TextNone {
 			out = append(out, path)
 		}
 		return true
@@ -224,7 +226,7 @@ func walkCommandFiles(dir string, in scope, visit func(string)) {
 		name := e.Name()
 		switch {
 		case e.IsDir():
-			if project.Ignored(name) || name == "tests" || name == "Tests" || name == "stubs" {
+			if project.Ignored(name) || name == project.TestsDir || name == capitalTestsDir || name == stubsDir {
 				continue
 			}
 			walkCommandFiles(filepath.Join(dir, name), in.enter(name), visit)
@@ -277,7 +279,7 @@ func (d *discoverer) lineage(f *phpsrc.File, c phpsrc.ClassLike) ([]level, int, 
 	own := 0
 	for range maxLineage {
 		parent := levels[len(levels)-1].class.Extends
-		if parent == "" {
+		if parent == token.TextNone {
 			break
 		}
 		if own == 0 && slices.ContainsFunc(bases, func(b string) bool { return strings.EqualFold(b, parent) }) {

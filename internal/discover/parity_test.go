@@ -2,7 +2,6 @@ package discover_test
 
 import (
 	"os"
-	"os/exec"
 	"reflect"
 	"slices"
 	"strings"
@@ -11,13 +10,20 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/discover"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
 const (
-	parityAppEnv   = "ARTISAN_PARITY_APP"
-	internalPrefix = "_"
+	parityAppEnv = "ARTISAN_PARITY_APP"
+
+	skipNoApp       = " names no Laravel app to compare against"
+	errMissing      = "%s: not discovered"
+	errMetadata     = "%s: description %q hidden %v aliases %q, php says %q %v %q"
+	errArguments    = "%s arguments:\n%+v\nphp says:\n%+v"
+	errOptions      = "%s options:\n%+v\nphp says:\n%+v"
+	errUndiscovered = "%s: discovered but not listed by php"
 )
 
 func TestParityWithArtisanList(t *testing.T) {
@@ -25,15 +31,13 @@ func TestParityWithArtisanList(t *testing.T) {
 
 	dir, ok := os.LookupEnv(parityAppEnv)
 	if !ok {
-		t.Skip(parityAppEnv + " names no Laravel app to compare against")
+		t.Skip(parityAppEnv + skipNoApp)
 	}
 	p, err := project.Find(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("php", p.Artisan, "list", "--format=json")
-	cmd.Dir = p.Dir
-	out, err := cmd.Output()
+	out, err := php.List(t.Context(), php.Exec{Binary: php.Default}, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,27 +64,27 @@ func TestParityWithArtisanList(t *testing.T) {
 		got[c.Name] = c
 	}
 	for _, w := range want {
-		if strings.HasPrefix(w.Name, internalPrefix) {
+		if strings.HasPrefix(w.Name, console.InternalPrefix) {
 			delete(got, w.Name)
 			continue
 		}
 		g, ok := got[w.Name]
 		if !ok {
-			t.Errorf("%s: not discovered", w.Name)
+			t.Errorf(errMissing, w.Name)
 			continue
 		}
 		delete(got, w.Name)
 		if g.Description != w.Description || g.Hidden != w.Hidden || !slices.Equal(g.Aliases, w.Aliases) {
-			t.Errorf("%s: description %q hidden %v aliases %q, php says %q %v %q", w.Name, g.Description, g.Hidden, g.Aliases, w.Description, w.Hidden, w.Aliases)
+			t.Errorf(errMetadata, w.Name, g.Description, g.Hidden, g.Aliases, w.Description, w.Hidden, w.Aliases)
 		}
 		if !reflect.DeepEqual(g.Arguments, w.Arguments) {
-			t.Errorf("%s arguments:\n%+v\nphp says:\n%+v", w.Name, g.Arguments, w.Arguments)
+			t.Errorf(errArguments, w.Name, g.Arguments, w.Arguments)
 		}
 		if !reflect.DeepEqual(g.Options, w.Options) {
-			t.Errorf("%s options:\n%+v\nphp says:\n%+v", w.Name, g.Options, w.Options)
+			t.Errorf(errOptions, w.Name, g.Options, w.Options)
 		}
 	}
 	for name := range got {
-		t.Errorf("%s: discovered but not listed by php", name)
+		t.Errorf(errUndiscovered, name)
 	}
 }

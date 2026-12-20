@@ -1,0 +1,8 @@
+{"commands":[
+ {"name":"about","description":"About","hidden":false,"definition":{"arguments":[],"options":[]}},
+ {"name":"_complete","description":"Internal","hidden":false,"definition":{"arguments":[],"options":[]}},
+ {"name":"schedule:finish","description":"Hidden","hidden":true,"definition":{"arguments":[],"options":[]}},
+ {"name":"make:model","description":"Model","hidden":false,"definition":{"arguments":[],"options":[]}},
+ {"name":"make:seeder","description":"Seeder","hidden":false,"definition":{"arguments":[],"options":[]}},
+ {"name":"migrate","description":"Migrate","hidden":false,"definition":{"arguments":[],"options":[]}}
+]}

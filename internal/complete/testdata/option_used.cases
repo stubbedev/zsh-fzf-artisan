@@ -1,0 +1,10 @@
+# want prior flags...
+true --mode --mode -m
+true -m --mode -m
+true --mode=fast --mode -m
+true -m=fast --mode -m
+false --modeless --mode -m
+false source --mode -m
+false source --force ""
+true -b=x --all -a -b
+false -c --all -a -b

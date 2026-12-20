@@ -23,13 +23,16 @@ const (
 	methodArguments     = "arguments"
 	methodOptions       = "options"
 	methodGetArgument   = "getargument"
-	methodGetOption     = "getoption"
 	methodPromptMissing = "promptformissingargumentsusing"
 
-	attrArgument        = `Symfony\Component\Console\Attribute\Argument`
-	attrOption          = `Symfony\Component\Console\Attribute\Option`
 	attrName            = "name"
 	attrSuggestedValues = "suggestedValues"
+
+	fnArrayWalk = "array_walk"
+	fnUsort     = "usort"
+
+	methodEvery = "every"
+	methodFirst = "first"
 )
 
 func Extract(lib *phpsrc.Library, sources []Source) Values {
@@ -42,7 +45,7 @@ func Extract(lib *phpsrc.Library, sources []Source) Values {
 		}
 		a := &analysis{lib: lib, file: f, out: out, methodParams: map[string][]binding{}, pending: map[ast.NodeID]scope{}}
 		root := f.Tree.Program().Node()
-		if src.Command != "" {
+		if src.Command != token.TextNone {
 			c, ok := closures.Find(f, src.Command)
 			if !ok || c.Closure.IsNil() {
 				continue
@@ -104,7 +107,7 @@ func (a *analysis) lazy(expr ast.Expr, from source) *lazyValue {
 	if expr.IsNil() {
 		return nil
 	}
-	if v := a.file.Variable(expr); v != "" {
+	if v := a.file.Variable(expr); v != token.TextNone {
 		b, _ := a.lookup(v)
 		if from == valuesOf {
 			return b.value
@@ -167,13 +170,13 @@ type analysis struct {
 }
 
 func (a *analysis) self() string {
-	if a.concreteClass != "" {
+	if a.concreteClass != token.TextNone {
 		return a.concreteClass
 	}
 	if a.hasClass {
 		return a.class.Name
 	}
-	return ""
+	return token.TextNone
 }
 
 func (a *analysis) elsewhere(method string) bool {
@@ -290,7 +293,7 @@ func (a *analysis) declaredName(n ast.Node) string {
 		id = ast.Narrow[ast.InterfaceDecl](n).Name()
 	}
 	if id.IsNil() {
-		return ""
+		return token.TextNone
 	}
 	return a.file.Declared(id)
 }
@@ -342,7 +345,7 @@ func (a *analysis) bindPending(id ast.NodeID, s *scope) {
 func (a *analysis) bindParams(params ast.Nodes[ast.Param], s *scope) {
 	a.bindAttributedParams(params, s)
 	sig := a.closureSignature
-	if sig.Name == "" || len(a.scopes) != 1 {
+	if sig.Name == token.TextNone || len(a.scopes) != 1 {
 		return
 	}
 	for _, p := range params.All() {
@@ -365,9 +368,9 @@ var attributeSuggestions = map[console.Kind]int{console.KindArgument: 2, console
 func (a *analysis) bindAttributedParams(params ast.Nodes[ast.Param], s *scope) {
 	for _, p := range params.All() {
 		kind := console.KindArgument
-		attr, ok := a.file.Attribute(p.Attrs(), attrArgument)
+		attr, ok := a.file.Attribute(p.Attrs(), console.ArgumentAttribute)
 		if !ok {
-			attr, ok = a.file.Attribute(p.Attrs(), attrOption)
+			attr, ok = a.file.Attribute(p.Attrs(), console.OptionAttribute)
 			kind = console.KindOption
 		}
 		if !ok {
@@ -375,7 +378,7 @@ func (a *analysis) bindAttributedParams(params ast.Nodes[ast.Param], s *scope) {
 		}
 		variable := a.file.Text(p.Var().Node())
 		name := console.Kebab(strings.TrimPrefix(variable, phpsrc.VariablePrefix))
-		if v, ok := a.file.String(a.file.Arg(attr.Args(), 1, attrName)); ok && v != "" {
+		if v, ok := a.file.String(a.file.Arg(attr.Args(), 1, attrName)); ok && v != token.TextNone {
 			name = v
 		}
 		r := console.Ref{Kind: kind, Name: name}
@@ -385,7 +388,7 @@ func (a *analysis) bindAttributedParams(params ast.Nodes[ast.Param], s *scope) {
 		}
 		here := a.here()
 		a.emit(r, a.strings(here, a.file.Arg(attr.Args(), attributeSuggestions[kind], attrSuggestedValues)))
-		if class := a.typeClass(p.Type()); class != "" {
+		if class := a.typeClass(p.Type()); class != token.TextNone {
 			if enum, ok := a.classNamed(a.file, class); ok {
 				a.emit(r, a.enumValues(enum, fieldValue))
 			}
@@ -395,7 +398,7 @@ func (a *analysis) bindAttributedParams(params ast.Nodes[ast.Param], s *scope) {
 
 func (a *analysis) assign(assign ast.Assign) {
 	name := a.file.Variable(assign.Target())
-	if name == "" || assign.Op() != token.Equals {
+	if name == token.TextNone || assign.Op() != token.Equals {
 		return
 	}
 	value := assign.Value()
@@ -420,7 +423,7 @@ func (a *analysis) assign(assign ast.Assign) {
 
 func (a *analysis) bindForeach(loop ast.Foreach) {
 	name := a.file.Variable(loop.Value())
-	if name == "" {
+	if name == token.TextNone {
 		return
 	}
 	b := binding{value: a.lazy(loop.Subject(), valuesOf)}
@@ -428,16 +431,16 @@ func (a *analysis) bindForeach(loop ast.Foreach) {
 		b.ref, b.hasRef = r, true
 	}
 	a.current().vars[name] = b
-	if key := a.file.Variable(loop.Key()); key != "" {
+	if key := a.file.Variable(loop.Key()); key != token.TextNone {
 		a.current().vars[key] = binding{value: a.lazy(loop.Subject(), keysOf)}
 	}
 }
 
 var callbackArgs = map[string][2]int{
-	"array_map":    {0, 1},
-	"array_filter": {1, 0},
-	"array_walk":   {1, 0},
-	"usort":        {1, 0},
+	fnArrayMap:    {0, 1},
+	fnArrayFilter: {1, 0},
+	fnArrayWalk:   {1, 0},
+	fnUsort:       {1, 0},
 }
 
 func (a *analysis) bindCallbacks(call ast.Call) {
@@ -445,8 +448,8 @@ func (a *analysis) bindCallbacks(call ast.Call) {
 	if !ok {
 		return
 	}
-	fn := a.file.Arg(call.Args(), pos[0], "")
-	list := a.file.Arg(call.Args(), pos[1], "")
+	fn := a.file.Arg(call.Args(), pos[0], token.TextNone)
+	list := a.file.Arg(call.Args(), pos[1], token.TextNone)
 	param, ok := a.firstParam(fn)
 	if !ok {
 		return
@@ -458,13 +461,13 @@ func (a *analysis) bindCallbacks(call ast.Call) {
 	a.pending[fn.ID()] = scope{vars: map[string]binding{param: b}}
 }
 
-var callbackMethods = map[string]bool{"map": true, "filter": true, "reject": true, "each": true, "every": true, "first": true}
+var callbackMethods = map[string]bool{methodMap: true, methodFilter: true, methodReject: true, methodEach: true, methodEvery: true, methodFirst: true}
 
 func (a *analysis) bindMethodCallback(call ast.MethodCall) {
 	if !callbackMethods[strings.ToLower(a.file.Identifier(call.Name()))] {
 		return
 	}
-	fn := a.file.Arg(call.Args(), 0, "callback")
+	fn := a.file.Arg(call.Args(), 0, paramCallback)
 	param, ok := a.firstParam(fn)
 	if !ok {
 		return
@@ -484,10 +487,10 @@ func (a *analysis) firstParam(e ast.Expr) (string, bool) {
 	case ast.KindArrowFunction:
 		params = ast.Narrow[ast.ArrowFunction](e).Params()
 	default:
-		return "", false
+		return token.TextNone, false
 	}
 	if params.Len() == 0 {
-		return "", false
+		return token.TextNone, false
 	}
 	return a.file.Text(params.At(0).Var().Node()), true
 }
@@ -497,7 +500,7 @@ func (a *analysis) recordMethodParams(call ast.MethodCall) {
 		return
 	}
 	name := strings.ToLower(a.file.Identifier(call.Name()))
-	if name == "" {
+	if name == token.TextNone {
 		return
 	}
 	args := phpsrc.Args(call.Args())

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/stubbedev/php-parser-go/token"
 )
 
 const (
@@ -20,9 +22,15 @@ const (
 	errDecodeCommand   = "decoding command %q: %w"
 	errDecodeArguments = "arguments: %w"
 	errDecodeOptions   = "options: %w"
+	errExpectedObject  = "expected a JSON object or an empty array"
+
+	cleanSpace          = string(rune(token.CharSpace))
+	cleanTab            = string(rune(token.CharTab))
+	cleanCarriageReturn = string(rune(token.CharCarriageReturn))
+	cleanControls       = token.TextNewline + cleanTab + cleanCarriageReturn
 )
 
-var errNotObject = errors.New("expected a JSON object or an empty array")
+var errNotObject = errors.New(errExpectedObject)
 
 type listJSON struct {
 	Commands []commandJSON `json:"commands"`
@@ -118,7 +126,7 @@ func (c *commandJSON) command() (Command, error) {
 func aliasesFromUsage(usage []string) []string {
 	var aliases []string
 	for i, u := range usage {
-		if i > 0 && u != "" && !strings.Contains(u, usageSeparator) {
+		if i > 0 && u != token.TextNone && !strings.Contains(u, usageSeparator) {
 			aliases = append(aliases, u)
 		}
 	}
@@ -136,12 +144,12 @@ func eachMember(raw json.RawMessage, visit func(key string, value json.RawMessag
 		return err
 	}
 	switch open {
-	case json.Delim('['):
+	case json.Delim(token.CharLeftBracket):
 		if dec.More() {
 			return errNotObject
 		}
 		return nil
-	case json.Delim('{'):
+	case json.Delim(token.CharLeftBrace):
 	default:
 		return errNotObject
 	}
@@ -168,21 +176,21 @@ func eachMember(raw json.RawMessage, visit func(key string, value json.RawMessag
 func displayDefault(raw json.RawMessage) string {
 	raw = bytes.TrimSpace(raw)
 	if len(raw) == 0 {
-		return ""
+		return token.TextNone
 	}
 	switch raw[0] {
-	case '"':
+	case token.CharDoubleQuote:
 		var s string
 		if json.Unmarshal(raw, &s) != nil {
-			return ""
+			return token.TextNone
 		}
 		return Clean(s)
-	case '[', '{':
-		return ""
+	case token.CharLeftBracket, token.CharLeftBrace:
+		return token.TextNone
 	}
 	switch string(raw) {
 	case jsonNull, jsonFalse:
-		return ""
+		return token.TextNone
 	case jsonTrue:
 		return jsonTrue
 	}
@@ -193,17 +201,17 @@ func SplitShortcuts(s string) []string {
 	var out []string
 	for part := range strings.SplitSeq(s, shortcutSeparator) {
 		part = strings.TrimLeft(strings.TrimSpace(part), ShortcutPrefix)
-		if part != "" {
+		if part != token.TextNone {
 			out = append(out, part)
 		}
 	}
 	return out
 }
 
-var cleaner = strings.NewReplacer("\n", " ", "\t", " ", "\r", " ")
+var cleaner = strings.NewReplacer(token.TextNewline, cleanSpace, cleanTab, cleanSpace, cleanCarriageReturn, cleanSpace)
 
 func Clean(s string) string {
-	if !strings.ContainsAny(s, "\n\t\r") {
+	if !strings.ContainsAny(s, cleanControls) {
 		return s
 	}
 	return cleaner.Replace(s)

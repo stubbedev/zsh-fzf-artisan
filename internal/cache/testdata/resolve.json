@@ -1,0 +1,27 @@
+[
+  {
+    "Name": "explicit",
+    "Env": {
+      "ARTISAN_CACHE_DIR": "/c",
+      "XDG_CACHE_HOME": "/x",
+      "HOME": "/h"
+    },
+    "Want": "/c"
+  },
+  {
+    "Name": "xdg",
+    "Env": {
+      "ARTISAN_CACHE_DIR": "",
+      "XDG_CACHE_HOME": "/x",
+      "HOME": "/h"
+    },
+    "Want": "/x/artisan"
+  },
+  {
+    "Name": "home",
+    "Env": {
+      "HOME": "/h"
+    },
+    "Want": "/h/.cache/artisan"
+  }
+]

@@ -12,28 +12,81 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stubbedev/php-parser-go/token"
+
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/engine"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
+const (
+	projectFixture      = "project"
+	listFixture         = "list.json"
+	listBuiltinsFixture = "list-builtins.json"
+	nativeOutputFixture = "native_output.txt"
+	requestCases        = "requests.cases"
+	fragmentCases       = "fragments.cases"
+
+	staticCommandsGolden = "static_commands"
+	phpCommandsGolden    = "php_commands"
+	retryArgsGolden      = "retry_args"
+	nativeCallGolden     = "native_call"
+	helpArgsGolden       = "help_args"
+	listArgsGolden       = "list_args"
+	namespaceGolden      = "namespace"
+
+	requestCommands   = "commands"
+	requestSyncArgs   = "sync_args"
+	requestSyncStore  = "sync_store"
+	requestRetryArgs  = "retry_args"
+	requestRetryQueue = "retry_queue"
+	requestHelpArgs   = "help_args"
+	requestListArgs   = "list_args"
+	requestNamespace  = "namespace"
+
+	fragmentStaticSyncArgs = "static_sync_args"
+	fragmentStoreValue     = "store_value"
+	fragmentSourceValue    = "source_value"
+
+	testVersion   = "test"
+	callSeparator = string(rune(token.CharSpace))
+	phpNotFound   = "php: command not found"
+
+	errWarning        = "warning: %v"
+	errUnknownCase    = "%s: no case named %q"
+	errArgsPrefix     = "args = %q, want prefix %q"
+	errCatalogValues  = "catalog values missing: %q"
+	errForegroundPHP  = "foreground ran php: %v"
+	errSpawned        = "spawned %v, want one refresh"
+	errOneList        = "php calls %v, want one list"
+	errSourceValues   = "source values missing after refresh: %q"
+	errFreshReran     = "a fresh snapshot re-ran php: %v"
+	errRefreshFailure = "Refresh error = %v, want the php failure reported"
+	errNativeCalls    = "php calls %v, want list then one _complete"
+	errIdleRan        = "an idle-only refresh ran while the lock was held: %v"
+)
+
 type fakePHP struct {
-	mu    sync.Mutex
-	list  []byte
-	err   error
-	calls []string
+	mu     sync.Mutex
+	list   []byte
+	native []byte
+	err    error
+	calls  []string
 }
 
 func (f *fakePHP) Run(_ context.Context, _ project.Project, args ...string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, strings.Join(args, " "))
+	f.calls = append(f.calls, strings.Join(args, callSeparator))
 	if f.err != nil {
 		return nil, f.err
 	}
-	if args[0] == "_complete" {
-		return []byte("--queue\n7\n8\n"), nil
+	if args[0] == php.CompleteCommand {
+		return f.native, nil
 	}
 	return f.list, nil
 }
@@ -52,10 +105,61 @@ type harness struct {
 	cache   cache.Dir
 }
 
-const (
-	listFixture         = "testdata/list.json"
-	listBuiltinsFixture = "testdata/list-builtins.json"
-)
+func readFixture(tb testing.TB, name string) []byte {
+	tb.Helper()
+	data, err := os.ReadFile(filepath.Join(casefile.Dir, name))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return data
+}
+
+func fixtureProject(tb testing.TB) string {
+	tb.Helper()
+	dir, err := filepath.Abs(filepath.Join(casefile.Dir, projectFixture))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return dir
+}
+
+func namedCases(tb testing.TB, file string) map[string][]string {
+	tb.Helper()
+	cases := map[string][]string{}
+	for _, c := range casefile.Read(tb, file) {
+		cases[c[0]] = c[1:]
+	}
+	return cases
+}
+
+func named(tb testing.TB, cases map[string][]string, file, name string) []string {
+	tb.Helper()
+	c, ok := cases[name]
+	if !ok {
+		tb.Fatalf(errUnknownCase, file, name)
+	}
+	return c
+}
+
+func requests(tb testing.TB) func(name string) complete.Request {
+	tb.Helper()
+	cases := namedCases(tb, requestCases)
+	return func(name string) complete.Request {
+		tb.Helper()
+		c := named(tb, cases, requestCases, name)
+		return complete.Request{Current: casefile.Int(tb, c[0]), Words: c[1:]}
+	}
+}
+
+func fragment(t *testing.T, name string) string {
+	t.Helper()
+	return named(t, namedCases(t, fragmentCases), fragmentCases, name)[0]
+}
+
+func checkGolden(t *testing.T, name, got string) {
+	t.Helper()
+	golden.Check(t, filepath.Join(casefile.Dir, name+golden.Extension), got)
+}
 
 func newHarness(t *testing.T, phpErr error, native bool) *harness {
 	t.Helper()
@@ -64,18 +168,11 @@ func newHarness(t *testing.T, phpErr error, native bool) *harness {
 
 func newHarnessWith(t *testing.T, listFile string, phpErr error, native bool) *harness {
 	t.Helper()
-	list, err := os.ReadFile(listFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir, err := filepath.Abs("testdata/project")
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := &harness{php: &fakePHP{list: list, err: phpErr}, dir: dir, cache: cache.Dir(t.TempDir())}
+	fake := &fakePHP{list: readFixture(t, listFile), native: readFixture(t, nativeOutputFixture), err: phpErr}
+	h := &harness{php: fake, dir: fixtureProject(t), cache: cache.Dir(t.TempDir())}
 	h.engine = engine.New(engine.Config{
 		Cache:   h.cache,
-		Version: "test",
+		Version: testVersion,
 		PHP:     h.php,
 		Native:  native,
 		Now:     time.Now,
@@ -83,15 +180,15 @@ func newHarnessWith(t *testing.T, listFile string, phpErr error, native bool) *h
 			h.spawned = append(h.spawned, args)
 			return nil
 		},
-		Warn: func(err error) { t.Errorf("warning: %v", err) },
+		Warn: func(err error) { t.Errorf(errWarning, err) },
 	})
 	return h
 }
 
-func (h *harness) complete(t *testing.T, current int, words ...string) string {
+func (h *harness) complete(t *testing.T, req complete.Request) string {
 	t.Helper()
 	var out bytes.Buffer
-	if err := h.engine.Complete(h.dir, complete.Request{Words: words, Current: current}, &out); err != nil {
+	if err := h.engine.Complete(h.dir, req, &out); err != nil {
 		t.Fatal(err)
 	}
 	return out.String()
@@ -100,76 +197,71 @@ func (h *harness) complete(t *testing.T, current int, words ...string) string {
 func TestColdTabServesStaticDefinitionsWithoutPHP(t *testing.T) {
 	t.Parallel()
 
+	request := requests(t)
 	h := newHarness(t, nil, false)
-	if got, want := h.complete(t, 2, "artisan", ""), "Artisan Command\napp:sync\t\n"; got != want {
-		t.Errorf("commands = %q, want %q", got, want)
+	checkGolden(t, staticCommandsGolden, h.complete(t, request(requestCommands)))
+	got := h.complete(t, request(requestSyncArgs))
+	if want := fragment(t, fragmentStaticSyncArgs); !strings.HasPrefix(got, want) {
+		t.Errorf(errArgsPrefix, got, want)
 	}
-	got := h.complete(t, 3, "artisan", "app:sync", "")
-	if want := "Artisan Args\ngithub\t<source> value\ngitlab\t<source> value\n--store=\t [optional value]\n--help\t"; !strings.HasPrefix(got, want) {
-		t.Errorf("args = %q, want prefix %q", got, want)
-	}
-	if got := h.complete(t, 3, "artisan", "app:sync", "--store="); !strings.Contains(got, "--store=redis") {
-		t.Errorf("catalog values missing: %q", got)
+	if got := h.complete(t, request(requestSyncStore)); !strings.Contains(got, fragment(t, fragmentStoreValue)) {
+		t.Errorf(errCatalogValues, got)
 	}
 	if h.php.count() != 0 {
-		t.Errorf("foreground ran php: %v", h.php.calls)
+		t.Errorf(errForegroundPHP, h.php.calls)
 	}
 	if len(h.spawned) != 1 || h.spawned[0][0] != engine.CommandRefreshIfIdle {
-		t.Errorf("spawned %v, want one refresh", h.spawned)
+		t.Errorf(errSpawned, h.spawned)
 	}
 }
 
 func TestRefreshUsesPHPThenServesWithoutIt(t *testing.T) {
 	t.Parallel()
 
+	request := requests(t)
 	h := newHarness(t, nil, false)
 	if err := h.engine.Refresh(h.dir); err != nil {
 		t.Fatal(err)
 	}
 	if h.php.count() != 1 {
-		t.Fatalf("php calls %v, want one list", h.php.calls)
+		t.Fatalf(errOneList, h.php.calls)
 	}
-	if got, want := h.complete(t, 2, "artisan", ""), "Artisan Command\napp:sync\tSync from php\nqueue:retry\tRetry\n"; got != want {
-		t.Errorf("commands = %q, want %q", got, want)
-	}
-	if got := h.complete(t, 3, "artisan", "app:sync", ""); !strings.Contains(got, "github\t<source> value") {
-		t.Errorf("source values missing after refresh: %q", got)
+	checkGolden(t, phpCommandsGolden, h.complete(t, request(requestCommands)))
+	if got := h.complete(t, request(requestSyncArgs)); !strings.Contains(got, fragment(t, fragmentSourceValue)) {
+		t.Errorf(errSourceValues, got)
 	}
 	if err := h.engine.Refresh(h.dir); err != nil {
 		t.Fatal(err)
 	}
 	if h.php.count() != 1 {
-		t.Errorf("a fresh snapshot re-ran php: %v", h.php.calls)
+		t.Errorf(errFreshReran, h.php.calls)
 	}
 }
 
 func TestRefreshFallsBackToStaticWhenPHPFails(t *testing.T) {
 	t.Parallel()
 
-	phpMissing := errors.New("php: command not found")
+	phpMissing := errors.New(phpNotFound)
 	h := newHarness(t, phpMissing, false)
 	if err := h.engine.Refresh(h.dir); !errors.Is(err, phpMissing) {
-		t.Fatalf("Refresh error = %v, want the php failure reported", err)
+		t.Fatalf(errRefreshFailure, err)
 	}
-	if got, want := h.complete(t, 2, "artisan", ""), "Artisan Command\napp:sync\t\n"; got != want {
-		t.Errorf("commands = %q, want %q", got, want)
-	}
+	checkGolden(t, staticCommandsGolden, h.complete(t, requests(t)(requestCommands)))
 }
 
 func TestNativeValuesAreCached(t *testing.T) {
 	t.Parallel()
 
+	request := requests(t)
 	h := newHarness(t, nil, true)
 	if err := h.engine.Refresh(h.dir); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if got, want := h.complete(t, 3, "artisan", "queue:retry", ""), "Artisan Args\n7\t<id> value\n8\t<id> value\n"; got != want {
-			t.Errorf("native = %q, want %q", got, want)
-		}
+		checkGolden(t, retryArgsGolden, h.complete(t, request(requestRetryArgs)))
 	}
 	if h.php.count() != 2 {
-		t.Errorf("php calls %v, want list then one _complete", h.php.calls)
+		t.Errorf(errNativeCalls, h.php.calls)
 	}
 }
 
@@ -180,26 +272,20 @@ func TestNativeBridgePassesWordsAsAttachedInputs(t *testing.T) {
 	if err := h.engine.Refresh(h.dir); err != nil {
 		t.Fatal(err)
 	}
-	h.complete(t, 4, "artisan", "queue:retry", "--queue", "")
-	want := "_complete --no-interaction -sbash -a1 -c3 --input=artisan --input=queue:retry --input=--queue --input="
-	if got := h.php.calls[len(h.php.calls)-1]; got != want {
-		t.Errorf("native call = %q, want %q", got, want)
-	}
+	h.complete(t, requests(t)(requestRetryQueue))
+	checkGolden(t, nativeCallGolden, h.php.calls[len(h.php.calls)-1])
 }
 
 func TestHelpAndListCompleteCommandsAndNamespaces(t *testing.T) {
 	t.Parallel()
 
+	request := requests(t)
 	h := newHarnessWith(t, listBuiltinsFixture, nil, false)
 	if err := h.engine.Refresh(h.dir); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := h.complete(t, 3, "artisan", "help", ""), "Artisan Args\napp:sync\t<command_name> value\nhelp\t<command_name> value\nlist\t<command_name> value\n"; got != want {
-		t.Errorf("help = %q, want %q", got, want)
-	}
-	if got, want := h.complete(t, 3, "artisan", "list", ""), "Artisan Args\n_global\t<namespace> value\napp\t<namespace> value\n"; got != want {
-		t.Errorf("list = %q, want %q", got, want)
-	}
+	checkGolden(t, helpArgsGolden, h.complete(t, request(requestHelpArgs)))
+	checkGolden(t, listArgsGolden, h.complete(t, request(requestListArgs)))
 }
 
 func TestRefreshIfIdleSkipsWhileAnotherRefreshRuns(t *testing.T) {
@@ -209,7 +295,7 @@ func TestRefreshIfIdleSkipsWhileAnotherRefreshRuns(t *testing.T) {
 	if err := h.cache.Ensure(); err != nil {
 		t.Fatal(err)
 	}
-	held, err := os.OpenFile(h.cache.Project(h.dir, "test").Path(cache.SuffixLock), os.O_CREATE|os.O_RDWR, 0o600)
+	held, err := os.OpenFile(h.cache.Project(h.dir, testVersion).Path(cache.SuffixLock), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +307,7 @@ func TestRefreshIfIdleSkipsWhileAnotherRefreshRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	if h.php.count() != 0 {
-		t.Errorf("an idle-only refresh ran while the lock was held: %v", h.php.calls)
+		t.Errorf(errIdleRan, h.php.calls)
 	}
 }
 
@@ -229,7 +315,5 @@ func TestUnknownCommandOffersItsNamespace(t *testing.T) {
 	t.Parallel()
 
 	h := newHarness(t, nil, false)
-	if got, want := h.complete(t, 3, "artisan", "app", ""), "Artisan Namespace\napp:sync\t\n"; got != want {
-		t.Errorf("namespace = %q, want %q", got, want)
-	}
+	checkGolden(t, namespaceGolden, h.complete(t, requests(t)(requestNamespace)))
 }

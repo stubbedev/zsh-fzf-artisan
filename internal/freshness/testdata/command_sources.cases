@@ -1,0 +1,2 @@
+# commands dir relative to the project  command file removed from it
+app/Console/Commands  Gone.php

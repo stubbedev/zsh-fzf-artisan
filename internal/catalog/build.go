@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
@@ -19,43 +20,50 @@ import (
 )
 
 const (
-	envPrefix         = ".env."
-	migrationsDir     = "database/migrations"
-	seedersDir        = "database/seeders"
-	modelsDir         = "app/Models"
-	providersDir      = "app/Providers"
-	eventsDir         = "app/Events"
-	configDir         = "config"
-	testsDir          = "tests"
-	routesDir         = "routes"
-	queueConfig       = "config/queue.php"
-	completionScripts = "Resources"
-	completionPrefix  = "completion."
-	descriptorHelper  = "Helper/DescriptorHelper.php"
-	errPhpunit        = "reading the test suites of %s: %w"
-	schemaClass       = "Schema"
-	createMethod      = "create"
-	tableParam        = "table"
-	registerMethod    = "register"
-	formatParam       = "format"
-	serviceProvider   = "ServiceProvider.php"
-	publishesNeedle   = "publishes"
+	queueConfig        = "config/queue.php"
+	completionScripts  = "Resources"
+	completionPrefix   = "completion."
+	descriptorHelper   = "Helper/DescriptorHelper.php"
+	errPhpunit         = "reading the test suites of %s: %w"
+	schemaClass        = "Schema"
+	createMethod       = "create"
+	tableParam         = "table"
+	registerMethod     = "register"
+	formatParam        = "format"
+	serviceProvider    = "ServiceProvider.php"
+	publishesNeedle    = "publishes"
+	groupsParam        = "groups"
+	envExample         = "example"
+	envBackup          = "backup"
+	envBak             = "bak"
+	envDist            = "dist"
+	databaseConfig     = "config/database.php"
+	cacheConfig        = "config/cache.php"
+	filesystemsConfig  = "config/filesystems.php"
+	authConfig         = "config/auth.php"
+	connectionsKey     = "connections"
+	storesKey          = "stores"
+	disksKey           = "disks"
+	guardsKey          = "guards"
+	passwordsKey       = "passwords"
+	queueKey           = "queue"
+	configKeySeparator = "."
 )
 
 var (
-	phpunitFiles   = []string{"phpunit.xml", "phpunit.xml.dist", "phpunit.dist.xml"}
-	ignoredEnvs    = []string{"example", "backup", "bak", "dist"}
+	phpunitFiles   = []string{project.PhpunitXML, project.PhpunitXMLDist, project.PhpunitDistXML}
+	ignoredEnvs    = []string{envExample, envBackup, envBak, envDist}
 	configSections = []struct {
 		set  Set
 		file string
 		key  string
 	}{
-		{QueueConnections, "config/queue.php", "connections"},
-		{DatabaseConnections, "config/database.php", "connections"},
-		{Stores, "config/cache.php", "stores"},
-		{Disks, "config/filesystems.php", "disks"},
-		{Guards, "config/auth.php", "guards"},
-		{PasswordBrokers, "config/auth.php", "passwords"},
+		{QueueConnections, queueConfig, connectionsKey},
+		{DatabaseConnections, databaseConfig, connectionsKey},
+		{Stores, cacheConfig, storesKey},
+		{Disks, filesystemsConfig, disksKey},
+		{Guards, authConfig, guardsKey},
+		{PasswordBrokers, authConfig, passwordsKey},
 	}
 )
 
@@ -103,19 +111,19 @@ func two(first, second Set, build func(b *builder, in Inputs) ([]string, []strin
 
 func sources() []source {
 	out := []source{
-		one(Models, func(_ *builder, in Inputs) []string { return classStems(in.Project.Path(modelsDir)) }),
-		one(Seeders, func(_ *builder, in Inputs) []string { return classStems(in.Project.Path(seedersDir)) }),
-		one(Events, func(_ *builder, in Inputs) []string { return classStems(in.Project.Path(eventsDir)) }),
-		one(ConfigKeys, func(b *builder, in Inputs) []string { return b.configDottedKeys(in.Project.Path(configDir)) }),
+		one(Models, func(_ *builder, in Inputs) []string { return classStems(in.Project.Path(project.ModelsDir)) }),
+		one(Seeders, func(_ *builder, in Inputs) []string { return classStems(in.Project.Path(project.SeedersDir)) }),
+		one(Events, func(_ *builder, in Inputs) []string { return classStems(in.Project.Path(project.EventsDir)) }),
+		one(ConfigKeys, func(b *builder, in Inputs) []string { return b.configDottedKeys(in.Project.Path(project.ConfigDir)) }),
 		two(Tests, Groups, func(b *builder, in Inputs) ([]string, []string) {
-			return b.testNamesAndGroups(in.Project.Path(testsDir))
+			return b.testNamesAndGroups(in.Project.Path(project.TestsDir))
 		}),
-		one(Migrations, func(_ *builder, in Inputs) []string { return migrationPaths(in.Project.Path(migrationsDir)) }),
+		one(Migrations, func(_ *builder, in Inputs) []string { return migrationPaths(in.Project.Path(project.MigrationsDir)) }),
 		one(Environments, func(_ *builder, in Inputs) []string { return envNames(in.Project.Dir) }),
-		one(Tables, func(b *builder, in Inputs) []string { return b.tableNames(in.Project.Path(migrationsDir)) }),
+		one(Tables, func(b *builder, in Inputs) []string { return b.tableNames(in.Project.Path(project.MigrationsDir)) }),
 		one(Suites, func(b *builder, in Inputs) []string { return b.testsuiteNames(in.Project.Dir) }),
 		two(RouteNames, RouteURIs, func(b *builder, in Inputs) ([]string, []string) {
-			return b.routes(in.Project.Path(routesDir), in.Project.Path(project.ConsoleRoutes))
+			return b.routes(in.Project.Path(project.RoutesDir), in.Project.Path(project.ConsoleRoutes))
 		}),
 		one(Queues, func(b *builder, in Inputs) []string { return b.queueNames(in.Project.Path(queueConfig)) }),
 		two(Providers, PublishTags, func(b *builder, in Inputs) ([]string, []string) { return b.providersAndTags(in) }),
@@ -154,7 +162,7 @@ func BuildSet(in Inputs, s Set) ([]string, error) {
 func sorted(set map[string]struct{}) []string {
 	out := make([]string, 0, len(set))
 	for v := range set {
-		if v != "" {
+		if v != token.TextNone {
 			out = append(out, v)
 		}
 	}
@@ -230,7 +238,7 @@ func dotted(f *phpsrc.File, arr ast.Array, prefix string, out map[string]struct{
 		if !ok {
 			continue
 		}
-		key := prefix + "." + k
+		key := prefix + configKeySeparator + k
 		out[key] = struct{}{}
 		if inner, ok := ast.As[ast.Array](it.Value()); ok {
 			dotted(f, inner, key, out)
@@ -246,7 +254,7 @@ func migrationPaths(dir string) []string {
 	var out []string
 	for _, e := range entries {
 		if !e.IsDir() && strings.HasSuffix(e.Name(), phpsrc.Extension) {
-			out = append(out, migrationsDir+"/"+e.Name())
+			out = append(out, project.MigrationsDir+token.TextPathSeparator+e.Name())
 		}
 	}
 	return out
@@ -259,8 +267,8 @@ func envNames(dir string) []string {
 	}
 	set := map[string]struct{}{}
 	for _, e := range entries {
-		rest, ok := strings.CutPrefix(e.Name(), envPrefix)
-		if !ok || rest == "" || strings.Contains(rest, ".") || slices.Contains(ignoredEnvs, rest) {
+		rest, ok := strings.CutPrefix(e.Name(), project.EnvPrefix)
+		if !ok || rest == token.TextNone || strings.ContainsRune(rest, token.CharDot) || slices.Contains(ignoredEnvs, rest) {
 			continue
 		}
 		set[rest] = struct{}{}
@@ -293,7 +301,7 @@ func methodCallArgument(method, param string) firstArgument {
 func callStrings(f *phpsrc.File, argument firstArgument, out map[string]struct{}) {
 	ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
 		if arg, ok := argument(f, n); ok {
-			if s, ok := f.String(arg); ok && s != "" {
+			if s, ok := f.String(arg); ok && s != token.TextNone {
 				out[s] = struct{}{}
 			}
 		}
@@ -336,7 +344,7 @@ func (b *builder) testsuiteNames(dir string) []string {
 			continue
 		}
 		for _, suite := range config.Suites {
-			if suite.Name != "" {
+			if suite.Name != token.TextNone {
 				set[suite.Name] = struct{}{}
 			}
 		}
@@ -351,7 +359,7 @@ func (b *builder) queueNames(path string) []string {
 		if !ok {
 			return
 		}
-		conns, ok := item(f, root, "connections")
+		conns, ok := item(f, root, connectionsKey)
 		arr, isArray := ast.As[ast.Array](conns)
 		if !ok || !isArray {
 			return
@@ -361,7 +369,7 @@ func (b *builder) queueNames(path string) []string {
 			if !ok {
 				continue
 			}
-			if q, ok := item(f, fields, "queue"); ok {
+			if q, ok := item(f, fields, queueKey); ok {
 				if v, ok := stringOrEnvDefault(f, q); ok {
 					set[v] = struct{}{}
 				}
@@ -376,10 +384,10 @@ func stringOrEnvDefault(f *phpsrc.File, e ast.Expr) (string, bool) {
 		return s, true
 	}
 	call, ok := ast.As[ast.Call](e)
-	if !ok || f.Function(call) != "env" {
-		return "", false
+	if !ok || f.Function(call) != phpsrc.FnEnv {
+		return token.TextNone, false
 	}
-	return f.String(f.Arg(call.Args(), 1, "default"))
+	return f.String(f.Arg(call.Args(), 1, phpsrc.ParamDefault))
 }
 
 func frameworkConfigs(packages []autoload.Package) []string {
@@ -387,7 +395,7 @@ func frameworkConfigs(packages []autoload.Package) []string {
 		if p.Name != autoload.FrameworkPackage {
 			continue
 		}
-		entries, err := os.ReadDir(filepath.Join(p.Dir, configDir))
+		entries, err := os.ReadDir(filepath.Join(p.Dir, project.ConfigDir))
 		if err != nil {
 			return nil
 		}
@@ -437,14 +445,14 @@ func (b *builder) descriptorFormats(packages []autoload.Package) []string {
 type providerScan struct{ providers, tags map[string]struct{} }
 
 func (b *builder) providersAndTags(in Inputs) ([]string, []string) {
-	appDir := filepath.Join(in.Project.Dir, providersDir)
+	appDir := filepath.Join(in.Project.Dir, project.ProvidersDir)
 	var paths []string
 	project.WalkPHP(appDir, func(path string) { paths = append(paths, path) })
 	listed := map[string]struct{}{}
 	for _, p := range in.Packages {
 		for _, provider := range p.Providers {
-			listed[strings.TrimPrefix(provider, `\`)] = struct{}{}
-			if path := in.Locator.Locate(provider); path != "" {
+			listed[strings.TrimPrefix(provider, token.TextNamespaceSeparator)] = struct{}{}
+			if path := in.Locator.Locate(provider); path != token.TextNone {
 				paths = append(paths, path)
 			}
 		}
@@ -486,7 +494,7 @@ func publishTags(f *phpsrc.File, out map[string]struct{}) {
 		if !strings.HasPrefix(name, publishesNeedle) {
 			return true
 		}
-		groups := f.Arg(call.Args(), 1, "groups")
+		groups := f.Arg(call.Args(), 1, groupsParam)
 		if s, ok := f.String(groups); ok {
 			out[s] = struct{}{}
 		}
@@ -511,12 +519,12 @@ func (b *builder) routes(dir, consoleRoutes string) ([]string, []string) {
 		b.parse(path, func(f *phpsrc.File) {
 			r := routeScan{f: f, names: names, uris: uris}
 			for s := range f.Tree.Program().TopLevel() {
-				r.stmt(s.Node(), "", "")
+				r.stmt(s.Node(), token.TextNone, token.TextNone)
 			}
 		})
 	})
 	for n := range names {
-		if strings.HasSuffix(n, ".") {
+		if strings.HasSuffix(n, routeNameSeparator) {
 			delete(names, n)
 		}
 	}

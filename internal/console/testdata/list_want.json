@@ -1,0 +1,16 @@
+[
+  {
+    "Name": "app:sync",
+    "Description": "Sync things",
+    "Aliases": ["sync"],
+    "Arguments": [{"Name": "source", "Description": "The source", "Required": true}],
+    "Options": [
+      {"Name": "mode", "Shortcuts": ["m", "M"], "Description": "Mode", "Default": "a b", "AcceptValue": true},
+      {"Name": "force", "Description": "Force"},
+      {"Name": "path", "Description": "Paths", "AcceptValue": true, "ValueRequired": true, "Multiple": true},
+      {"Name": "step", "Description": "Step", "Default": "5", "AcceptValue": true, "ValueRequired": true},
+      {"Name": "on", "Description": "On", "Default": "true", "AcceptValue": true}
+    ]
+  },
+  {"Name": "schedule:finish", "Description": "Finish", "Hidden": true}
+]

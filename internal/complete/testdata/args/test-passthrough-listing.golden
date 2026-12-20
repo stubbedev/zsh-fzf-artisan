@@ -1,0 +1,5 @@
+Artisan Args
+--parallel	Parallel
+--filter=	Filter which tests to run (phpunit)
+--exclude-group=	Exclude tests from the specified group(s) (phpunit)
+--testsuite=	Only run tests from the specified test suite (phpunit)

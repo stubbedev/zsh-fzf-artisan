@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/stubbedev/php-parser-go/token"
+
 	artisan "github.com/stubbedev/zsh-fzf-artisan"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
@@ -27,14 +29,18 @@ const (
 	commandDoctor   = "doctor"
 	commandDescribe = "describe"
 
-	envNative = "ARTISAN_COMP_NATIVE"
-
 	usage = "usage: artisan-comp complete|describe|doctor|version --cwd DIR [--current N] [-- WORDS...]"
 
 	exitUsage = 2
+
+	nativeOne  = "1"
+	nativeTrue = token.TextTrue
+	nativeYes  = "yes"
+
+	wordSeparator = string(rune(token.CharSpace))
 )
 
-var nativeOn = []string{"1", "true", "yes"}
+var nativeOn = []string{nativeOne, nativeTrue, nativeYes}
 
 type invocation struct {
 	command string
@@ -84,7 +90,7 @@ func run(args []string) int {
 		fmt.Println(artisan.Version())
 		return 0
 	}
-	if inv.cwd == "" {
+	if inv.cwd == token.TextNone {
 		if inv.cwd, err = os.Getwd(); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
@@ -96,11 +102,11 @@ func run(args []string) int {
 		return 1
 	}
 	phpBinary := php.Default
-	if v, ok := os.LookupEnv(php.EnvBinary); ok && v != "" {
+	if v, ok := os.LookupEnv(php.EnvBinary); ok && v != token.TextNone {
 		phpBinary = v
 	}
 	native := false
-	if v, ok := os.LookupEnv(envNative); ok {
+	if v, ok := os.LookupEnv(engine.EnvNative); ok {
 		for _, on := range nativeOn {
 			native = native || v == on
 		}
@@ -123,7 +129,7 @@ func run(args []string) int {
 	case engine.CommandRefreshIfIdle:
 		return report(e.RefreshIfIdle(inv.cwd))
 	case commandDescribe:
-		return report(e.Describe(inv.cwd, strings.Join(inv.words, " "), os.Stdout))
+		return report(e.Describe(inv.cwd, strings.Join(inv.words, wordSeparator), os.Stdout))
 	case commandDoctor:
 		e.Doctor(inv.cwd, engine.DoctorInfo{PHP: phpBinary, PHPOK: phpResolves(phpBinary), Native: native}, os.Stdout)
 	default:
