@@ -1,2 +1,2 @@
 <?php
-return ['disks' => ['local' => [], 's3' => []]];
+return ['disks' => ['local' => ['driver' => 'local'], 's3' => []]];

@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -11,6 +10,7 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
@@ -21,16 +21,19 @@ const (
 	groupsParam     = "groups"
 )
 
-type providerScan struct{ providers, tags map[string]struct{} }
+type providerScan struct {
+	providers map[string]string
+	tags      grouped
+}
 
-func (b *builder) providersAndTags(in Inputs) ([]string, []string) {
-	appDir := filepath.Join(in.Project.Dir, project.ProvidersDir)
+func (b *builder) providersAndTags(in Inputs) ([]complete.Candidate, []complete.Candidate) {
+	appDir := in.Project.Path(project.ProvidersDir)
 	var paths []string
 	project.WalkPHP(appDir, func(path string) { paths = append(paths, path) })
-	listed := map[string]struct{}{}
+	providers := map[string]string{}
 	for _, p := range in.Packages {
 		for _, provider := range p.Providers {
-			listed[lexer.TrimLeadingSeparator(provider)] = struct{}{}
+			providers[lexer.TrimLeadingSeparator(provider)] = p.Name
 			if path := in.Locator.Locate(provider); path != token.TextNone {
 				paths = append(paths, path)
 			}
@@ -45,25 +48,32 @@ func (b *builder) providersAndTags(in Inputs) ([]string, []string) {
 	}
 	slices.Sort(paths)
 	scans, err := phpsrc.InspectAll(slices.Compact(paths),
-		func() providerScan { return providerScan{map[string]struct{}{}, map[string]struct{}{}} },
+		func() providerScan { return providerScan{map[string]string{}, grouped{}} },
 		func(scan providerScan, f *phpsrc.File) {
+			classes := f.ClassLikes()
 			if strings.HasPrefix(f.Path, appDir) {
-				for _, c := range f.ClassLikes() {
-					scan.providers[c.Name] = struct{}{}
+				for _, c := range classes {
+					scan.providers[c.Name] = relative(in.Project.Dir, f.Path)
 				}
 			}
-			publishTags(f, scan.tags)
+			if len(classes) > 0 {
+				publishTags(f, classes[0].Name, scan.tags)
+			}
 		})
 	b.note(err)
-	tags := map[string]struct{}{}
+	publishers := grouped{}
 	for _, scan := range scans {
-		maps.Copy(listed, scan.providers)
-		maps.Copy(tags, scan.tags)
+		maps.Copy(providers, scan.providers)
+		for tag, classes := range scan.tags {
+			for class := range classes {
+				publishers.add(tag, class)
+			}
+		}
 	}
-	return sorted(listed), sorted(tags)
+	return candidates(providers), candidates(publishers.joined())
 }
 
-func publishTags(f *phpsrc.File, out map[string]struct{}) {
+func publishTags(f *phpsrc.File, provider string, out grouped) {
 	ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
 		call, ok := ast.As[ast.MethodCall](n)
 		if !ok {
@@ -75,12 +85,12 @@ func publishTags(f *phpsrc.File, out map[string]struct{}) {
 		}
 		groups := f.Arg(call.Args(), 1, groupsParam)
 		if s, ok := f.String(groups); ok {
-			out[s] = struct{}{}
+			out.add(s, provider)
 		}
 		if arr, ok := ast.As[ast.Array](groups); ok {
 			for _, it := range arr.Items().All() {
 				if s, ok := f.String(it.Value()); ok {
-					out[s] = struct{}{}
+					out.add(s, provider)
 				}
 			}
 		}

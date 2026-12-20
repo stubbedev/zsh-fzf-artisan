@@ -1,3 +1,3 @@
 <?php
 namespace App\Models\Billing;
-class Invoice {}
+class Invoice extends BillingModel {}

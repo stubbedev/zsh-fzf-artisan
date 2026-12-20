@@ -39,8 +39,10 @@ const (
 	HTTPMethods
 	Shells
 	DescriptorFormats
-	numSets
+	firstSuggestion
 )
+
+const numSets = firstSuggestion + Set(len(nameSuggestions))
 
 const (
 	tagModels              = "model"
@@ -70,7 +72,7 @@ const (
 	tagDescriptorFormats   = "format"
 )
 
-var tags = [numSets]string{
+var tags = [firstSuggestion]string{
 	Models: tagModels, Seeders: tagSeeders, Providers: tagProviders, ConfigKeys: tagConfigKeys,
 	QueueConnections: tagQueueConnections, DatabaseConnections: tagDatabaseConnections, Stores: tagStores, Disks: tagDisks,
 	Guards: tagGuards, Tests: tagTests, Migrations: tagMigrations, Environments: tagEnvironments, Events: tagEvents,
@@ -80,9 +82,16 @@ var tags = [numSets]string{
 	DescriptorFormats: tagDescriptorFormats,
 }
 
+func (s Set) tag() string {
+	if s >= firstSuggestion {
+		return s.suggestion().command
+	}
+	return tags[s]
+}
+
 func setOfTag(tag string) (Set, bool) {
 	for s := range numSets {
-		if tags[s] == tag {
+		if s.tag() == tag {
 			return s, true
 		}
 	}
@@ -118,6 +127,8 @@ const (
 	cmdCompletion   = "completion"
 
 	wordSeparator = "-"
+	textSpace     = string(rune(token.CharSpace))
+	listSeparator = string(rune(token.CharComma)) + textSpace
 
 	refModel      = "model"
 	refParent     = "parent"
@@ -217,6 +228,7 @@ func forName(command string, ref console.Ref) (Set, bool) {
 		case cmdAuthResets:
 			return PasswordBrokers, true
 		}
+		return suggestionSet(command)
 	case refQueue:
 		return Queues, true
 	case refQueues:
@@ -239,13 +251,20 @@ const (
 
 func (c *Catalog) Encode() []byte {
 	var b strings.Builder
+	size := len(header)
+	for s := range numSets {
+		for _, v := range c[s] {
+			size += len(s.tag()) + len(v.Value) + len(v.Description) + 3
+		}
+	}
+	b.Grow(size)
 	b.WriteString(header)
 	for s := range numSets {
 		for _, v := range c[s] {
 			if strings.ContainsAny(v.Value, snapshot.FieldBreaks) || v.Value == token.TextNone {
 				continue
 			}
-			b.WriteString(tags[s])
+			b.WriteString(s.tag())
 			b.WriteString(separator)
 			b.WriteString(v.Value)
 			if v.Description != token.TextNone && !strings.ContainsAny(v.Description, snapshot.FieldBreaks) {
@@ -259,7 +278,7 @@ func (c *Catalog) Encode() []byte {
 }
 
 func Values(data []byte, s Set) []complete.Candidate {
-	prefix := []byte(tags[s] + separator)
+	prefix := []byte(s.tag() + separator)
 	start := 0
 	for {
 		i := bytes.Index(data[start:], prefix)

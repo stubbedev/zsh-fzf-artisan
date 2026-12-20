@@ -10,6 +10,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
@@ -19,14 +20,18 @@ const (
 	buildCases     = "build.cases"
 	configRefCases = "config_ref.cases"
 	configKeyCases = "config_keys.cases"
+	tableCases     = "tables.cases"
+	catalogGolden  = "catalog" + golden.Extension
 	refFields      = 3
 	errDescribed   = "Values after Encode = %+v, want %+v"
 	errValues      = "%s %s %s = %q, want %q"
 	errConfigKeys  = "config keys %q lack %q"
 	errKind        = "unknown kind %q"
+	errTable       = "TableOf(%q) = %q, want %q"
+	errBuildSet    = "BuildSet(%d) = %+v, want %+v from Build"
 )
 
-func build(t *testing.T) []byte {
+func inputs(t *testing.T) catalog.Inputs {
 	t.Helper()
 	dir, err := filepath.Abs(projectDir)
 	if err != nil {
@@ -41,7 +46,12 @@ func build(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	p := project.Project{Dir: dir, Artisan: filepath.Join(dir, project.ArtisanFile)}
-	c, err := catalog.Build(catalog.Inputs{Project: p, Packages: packages, Locator: a})
+	return catalog.Inputs{Project: p, Packages: packages, Locator: a}
+}
+
+func build(t *testing.T) []byte {
+	t.Helper()
+	c, err := catalog.Build(inputs(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,5 +112,37 @@ func TestDescriptionsSurviveEncoding(t *testing.T) {
 	}
 	if got := catalog.Values(c.Encode(), catalog.ConfigKeys); !slices.Equal(got, c[catalog.ConfigKeys]) {
 		t.Errorf(errDescribed, got, c[catalog.ConfigKeys])
+	}
+}
+
+func TestEncodedCatalog(t *testing.T) {
+	t.Parallel()
+
+	golden.Check(t, filepath.Join(casefile.Dir, catalogGolden), string(build(t)))
+}
+
+func TestDefaultTableNames(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range casefile.Fixed(t, tableCases, 2) {
+		if got := catalog.TableOf(c[0]); got != c[1] {
+			t.Errorf(errTable, c[0], got, c[1])
+		}
+	}
+}
+
+func TestBuildSetMatchesBuild(t *testing.T) {
+	t.Parallel()
+
+	in := inputs(t)
+	data := build(t)
+	for s := range catalog.NumSets {
+		got, err := catalog.BuildSet(in, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := catalog.Values(data, s); !slices.Equal(got, want) {
+			t.Errorf(errBuildSet, s, got, want)
+		}
 	}
 }

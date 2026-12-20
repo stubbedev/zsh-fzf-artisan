@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/php-parser-go/token"
+
 	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
@@ -35,6 +37,8 @@ const (
 	pathLikeCases    = "path_like.cases"
 
 	lineFormat = "%s: %#v at command %v\n"
+
+	descriptionSeparator = string(rune(token.CharTab))
 
 	errScanPrior  = "ScanPriorWords(%q) = %d, %v; want %d, %v"
 	errOptionUsed = "OptionUsed(%q, %q) = %v, want %v"
@@ -75,22 +79,28 @@ func TestOptionUsed(t *testing.T) {
 }
 
 type fakeValues struct {
-	static map[console.Ref][]string
-	native map[string][]string
+	static map[console.Ref][]complete.Candidate
+	native map[string][]complete.Candidate
 }
 
-func (f fakeValues) Static(ref console.Ref) []complete.Candidate {
-	return complete.Plain(f.static[ref])
-}
+func (f fakeValues) Static(ref console.Ref) []complete.Candidate { return f.static[ref] }
 
-func (f fakeValues) Native(key string) []complete.Candidate { return complete.Plain(f.native[key]) }
+func (f fakeValues) Native(key string) []complete.Candidate { return f.native[key] }
+
+func candidates(fields []string) []complete.Candidate {
+	out := make([]complete.Candidate, len(fields))
+	for i, field := range fields {
+		out[i].Value, out[i].Description, _ = strings.Cut(field, descriptionSeparator)
+	}
+	return out
+}
 
 func readValues(tb testing.TB, name string) fakeValues {
 	tb.Helper()
 	path := filepath.Join(valuesDir, name+casesExtension)
-	values := fakeValues{static: map[console.Ref][]string{}, native: map[string][]string{}}
+	values := fakeValues{static: map[console.Ref][]complete.Candidate{}, native: map[string][]complete.Candidate{}}
 	for _, c := range casefile.Read(tb, path) {
-		kind, key, vals := c[0], c[1], c[2:]
+		kind, key, vals := c[0], c[1], candidates(c[2:])
 		switch kind {
 		case nativeKind:
 			values.native[key] = vals

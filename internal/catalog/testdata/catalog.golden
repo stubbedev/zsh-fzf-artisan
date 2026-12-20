@@ -1,0 +1,158 @@
+# catalog
+model	Category	categories
+model	Invoice	billing_documents
+model	TeamPerson	members
+model	User	users
+seeder	DatabaseSeeder	database/seeders/DatabaseSeeder.php
+provider	Acme\Pkg\AcmeServiceProvider	acme/pkg
+provider	App\Providers\AppServiceProvider	app/Providers/AppServiceProvider.php
+configkey	app	config/app.php
+configkey	app.cipher	"AES-256-CBC"
+configkey	app.debug	env(APP_DEBUG, false)
+configkey	app.enabled	true
+configkey	app.env	env(APP_ENV)
+configkey	app.locale	'en'
+configkey	app.name	env(APP_NAME, 'Laravel')
+configkey	app.path
+configkey	app.providers	array(3)
+configkey	app.timeout	-1
+configkey	auth	config/auth.php
+configkey	auth.guards	array(2)
+configkey	auth.guards.api	array(1)
+configkey	auth.guards.api.driver	'token'
+configkey	auth.guards.web	array(1)
+configkey	auth.guards.web.driver	'session'
+configkey	auth.passwords	array(1)
+configkey	auth.passwords.users	array(1)
+configkey	auth.passwords.users.provider	'users'
+configkey	cache	config/cache.php
+configkey	cache.default	env(CACHE_STORE, 'database')
+configkey	cache.stores	array(2)
+configkey	cache.stores.array	array(1)
+configkey	cache.stores.array.driver	'array'
+configkey	cache.stores.redis	array(2)
+configkey	cache.stores.redis.connection	'cache'
+configkey	cache.stores.redis.driver	'redis'
+configkey	database	config/database.php
+configkey	database.connections	array(2)
+configkey	database.connections.mysql	array(1)
+configkey	database.connections.mysql.driver	env(DB_DRIVER, 'mysql')
+configkey	database.connections.sqlite	array(1)
+configkey	database.connections.sqlite.driver	'sqlite'
+configkey	filesystems	config/filesystems.php
+configkey	filesystems.disks	array(2)
+configkey	filesystems.disks.local	array(1)
+configkey	filesystems.disks.local.driver	'local'
+configkey	filesystems.disks.s3	array(0)
+configkey	queue	config/queue.php
+configkey	queue.connections	array(2)
+configkey	queue.connections.database	array(2)
+configkey	queue.connections.database.driver	'database'
+configkey	queue.connections.database.queue	'jobs'
+configkey	queue.connections.redis	array(2)
+configkey	queue.connections.redis.driver	'redis'
+configkey	queue.connections.redis.queue	env(REDIS_QUEUE, 'default')
+qconn	redis	redis
+qconn	database	database
+dbconn	sqlite	sqlite
+dbconn	mysql	mysql
+store	array	array
+store	redis	redis
+disk	local	local
+disk	s3
+guard	web	session
+guard	api	token
+test	ThingTest	tests/ThingTest.php
+test	UserTest	tests/Unit/UserTest.php
+test	adds numbers	tests/Feature/PestTest.php
+test	itUsesAttribute	tests/ThingTest.php
+test	itUsesDocblock	tests/ThingTest.php
+test	itUsesFqcnAttribute	tests/ThingTest.php
+test	math	tests/Feature/PestTest.php
+test	subtracts numbers	tests/Feature/PestTest.php
+test	testClassic	2 files
+test	testOne	tests/ThingTest.php
+test	testTwo	tests/ThingTest.php
+migration	database/migrations/2024_01_01_000000_create_users_table.php
+env	local
+env	production
+event	UserRegistered	app/Events/UserRegistered.php
+table	orders
+table	users
+suite	Feature
+suite	Unit
+group	integration	1 test
+group	legacy	1 test
+group	slow	6 tests
+group	stray	1 test
+route	admin.dashboard	GET|HEAD admin/dashboard
+route	admin.hook	ANY admin/hook
+route	admin.users.update	PUT admin/users
+route	home	GET|HEAD /
+route	home.store	POST /
+route	photos	photos
+queue	default
+queue	jobs
+uri	admin/dashboard	admin.dashboard
+uri	admin/hook	admin.hook
+uri	admin/users	admin.users.update
+uri	photos	photos
+publishtag	acme-config	Acme\Pkg\AcmeServiceProvider
+publishtag	acme-migrations	Acme\Pkg\AcmeServiceProvider
+publishtag	app-assets	App\Providers\AppServiceProvider
+publishtag	migrations	Acme\Pkg\AcmeServiceProvider, App\Providers\AppServiceProvider
+frameworkconfig	app
+frameworkconfig	broadcasting
+broker	users	users
+httpmethod	GET
+httpmethod	POST
+httpmethod	PUT
+httpmethod	PATCH
+httpmethod	DELETE
+httpmethod	OPTIONS
+httpmethod	HEAD
+shell	bash
+shell	fish
+shell	zsh
+make:controller	CategoryController	for model Category
+make:controller	InvoiceController	for model Invoice
+make:controller	TeamPersonController	for model TeamPerson
+make:policy	CategoryPolicy	for model Category
+make:policy	InvoicePolicy	for model Invoice
+make:policy	TeamPersonPolicy	for model TeamPerson
+make:policy	UserPolicy	for model User
+make:factory	InvoiceFactory	for model Invoice
+make:factory	TeamPersonFactory	for model TeamPerson
+make:factory	UserFactory	for model User
+make:seeder	CategorySeeder	for model Category
+make:seeder	InvoiceSeeder	for model Invoice
+make:seeder	TeamPersonSeeder	for model TeamPerson
+make:seeder	UserSeeder	for model User
+make:observer	CategoryObserver	for model Category
+make:observer	InvoiceObserver	for model Invoice
+make:observer	TeamPersonObserver	for model TeamPerson
+make:observer	UserObserver	for model User
+make:resource	CategoryResource	for model Category
+make:resource	CategoryCollection	for model Category
+make:resource	InvoiceResource	for model Invoice
+make:resource	InvoiceCollection	for model Invoice
+make:resource	TeamPersonResource	for model TeamPerson
+make:resource	TeamPersonCollection	for model TeamPerson
+make:resource	UserResource	for model User
+make:resource	UserCollection	for model User
+make:request	StoreCategoryRequest	for model Category
+make:request	UpdateCategoryRequest	for model Category
+make:request	StoreInvoiceRequest	for model Invoice
+make:request	UpdateInvoiceRequest	for model Invoice
+make:request	StoreTeamPersonRequest	for model TeamPerson
+make:request	UpdateTeamPersonRequest	for model TeamPerson
+make:request	StoreUserRequest	for model User
+make:request	UpdateUserRequest	for model User
+make:test	CategoryTest	for model Category
+make:test	InvoiceTest	for model Invoice
+make:test	TeamPersonTest	for model TeamPerson
+make:job	ProcessCategory	for model Category
+make:job	ProcessInvoice	for model Invoice
+make:job	ProcessTeamPerson	for model TeamPerson
+make:job	ProcessUser	for model User
+make:listener	SendUserRegisteredNotification	for event UserRegistered

@@ -1,0 +1,3 @@
+Artisan --mode
+--mode=fast	skips checks
+--mode=slow	value for --mode

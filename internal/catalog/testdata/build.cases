@@ -1,7 +1,7 @@
 # command kind name want...
 cache:clear argument store array redis
-make:controller option model Invoice User
-make:controller option parent Invoice User
+make:controller option model Category Invoice TeamPerson User
+make:controller option parent Category Invoice TeamPerson User
 db:seed option class DatabaseSeeder
 migrate:fresh option seeder DatabaseSeeder
 vendor:publish option provider Acme\Pkg\AcmeServiceProvider App\Providers\AppServiceProvider
@@ -14,13 +14,13 @@ make:policy option guard web api
 auth:clear-resets argument name users
 queue:work option queue default jobs
 queue:monitor argument queues default jobs
-test option filter ThingTest "adds numbers" itUsesAttribute itUsesDocblock itUsesFqcnAttribute math "subtracts numbers" testClassic testOne testTwo
-test option group integration legacy slow
+test option filter ThingTest UserTest "adds numbers" itUsesAttribute itUsesDocblock itUsesFqcnAttribute math "subtracts numbers" testClassic testOne testTwo
+test option group integration legacy slow stray
 test option testsuite Feature Unit
 migrate option path database/migrations/2024_01_01_000000_create_users_table.php
 db:table argument table orders users
-route:list option name admin.dashboard home
-route:list option path admin/dashboard admin/users
+route:list option name admin.dashboard admin.hook admin.users.update home home.store photos
+route:list option path admin/dashboard admin/hook admin/users photos
 route:list option method GET POST PUT PATCH DELETE OPTIONS HEAD
 app:sync option env local production
 make:listener option event UserRegistered
@@ -31,3 +31,8 @@ backup:run option only-to-disk local s3
 queue:work option default-queue default jobs
 migrate option schema-path
 app:sync option class
+make:controller argument name CategoryController InvoiceController TeamPersonController
+make:request argument name StoreCategoryRequest UpdateCategoryRequest StoreInvoiceRequest UpdateInvoiceRequest StoreTeamPersonRequest UpdateTeamPersonRequest StoreUserRequest UpdateUserRequest
+make:test argument name CategoryTest InvoiceTest TeamPersonTest
+make:listener argument name SendUserRegisteredNotification
+make:model argument name

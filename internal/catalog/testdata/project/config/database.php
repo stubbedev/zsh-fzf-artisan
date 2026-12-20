@@ -1,2 +1,2 @@
 <?php
-return ['connections' => ['sqlite' => [], 'mysql' => []]];
+return ['connections' => ['sqlite' => ['driver' => 'sqlite'], 'mysql' => ['driver' => env('DB_DRIVER', 'mysql')]]];
