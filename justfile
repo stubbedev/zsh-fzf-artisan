@@ -201,6 +201,7 @@ test-zsh: build
       return 0
     }
     _describe() {
+      [[ $1 == -t ]] && shift 2
       local -a entries
       entries=("${(@P)2}")
       local e n
@@ -260,7 +261,7 @@ test-zsh: build
     }
 
     typeset -ga words
-    typeset -g CURRENT service PREFIX="" _matcher=""
+    typeset -g CURRENT service PREFIX="" _matcher="" curcontext=:complete:artisan:
 
     reset_recording
     words=(artisan "") CURRENT=2
@@ -290,6 +291,14 @@ test-zsh: build
     _artisan || true
     assert_contains "a matcher widens the filter" "--mode=fast"
     PREFIX="" _matcher=""
+
+    reset_recording
+    zstyle ':completion:*:values' matcher 'm:{a-z}={A-Z}'
+    words=(artisan app:sync --mode=F) CURRENT=3 PREFIX=--mode=F
+    _artisan || true
+    assert_contains "a per-tag matcher widens the filter" "--mode=fast"
+    zstyle -d ':completion:*:values' matcher
+    PREFIX=""
 
     reset_recording
     words=(artisan app:sync --path=) CURRENT=3

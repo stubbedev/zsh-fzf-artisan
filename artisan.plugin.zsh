@@ -50,6 +50,7 @@ typeset -gA _ARTISAN_FIND_CACHE
 typeset -g _ARTISAN_PLUGIN_DIR="${${(%):-%N}:A:h}"
 typeset -g _ARTISAN_COMP_BIN=""
 typeset -g _ARTISAN_REPO="stubbedev/zsh-fzf-artisan"
+typeset -g _ARTISAN_TAG=values
 
 #--------------------------------------------------------------------------
 # artisan-comp binary management
@@ -383,7 +384,7 @@ function _artisan_complete() {
     done <<< "$items"
     # Options ending with = need -S '' to suppress the auto-inserted trailing space.
     [[ ${#eq_names} -gt 0 ]] && compadd -S '' -d eq_descs -- "${eq_names[@]}"
-    [[ ${#reg_entries} -gt 0 ]] && _describe "$prompt" reg_entries
+    [[ ${#reg_entries} -gt 0 ]] && _describe -t "$_ARTISAN_TAG" "$prompt" reg_entries
   fi
 }
 
@@ -392,7 +393,10 @@ function _artisan_filter() {
   _artisan_fzf_available && return 1
   [[ -n ${compstate[pattern_match]:-} || -n ${_comp_correct:-} || -o glob_complete ]] && return 1
   reply=(prefix "${(Q)${PREFIX:-}}")
-  [[ -n ${_matcher:-} ]] && reply[1]=subsequence
+  local tag_matcher
+  if [[ -n ${_matcher:-} ]] || zstyle -s ":completion:${curcontext}:${_ARTISAN_TAG}" matcher tag_matcher; then
+    reply[1]=subsequence
+  fi
   return 0
 }
 
