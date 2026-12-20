@@ -1,14 +1,12 @@
 package catalog
 
 import (
-	"errors"
 	"maps"
-	"runtime"
+	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 
 	"github.com/stubbedev/php-parser-go/ast"
+	"github.com/stubbedev/php-parser-go/phpdoc"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
@@ -16,8 +14,8 @@ import (
 
 const (
 	testMethodPrefix = "test"
-	testTag          = "@test"
-	groupTag         = "@group"
+	testTag          = "test"
+	groupTag         = "group"
 	testAttribute    = "test"
 	groupAttribute   = "group"
 	pestIt           = "it"
@@ -25,35 +23,17 @@ const (
 	pestDescribe     = "describe"
 )
 
-type testScan struct {
-	tests, groups map[string]struct{}
-	err           error
-}
+type testScan struct{ tests, groups map[string]struct{} }
 
 func (b *builder) testNamesAndGroups(dir string) ([]string, []string) {
 	var paths []string
 	project.WalkPHP(dir, func(path string) { paths = append(paths, path) })
-	scans := make([]testScan, min(runtime.GOMAXPROCS(0), len(paths)))
-	var next atomic.Int64
-	var wg sync.WaitGroup
-	for w := range scans {
-		scan := &scans[w]
-		scan.tests, scan.groups = map[string]struct{}{}, map[string]struct{}{}
-		wg.Go(func() {
-			for {
-				i := int(next.Add(1)) - 1
-				if i >= len(paths) {
-					return
-				}
-				err := phpsrc.Inspect(paths[i], func(f *phpsrc.File) { scanTests(f, scan.tests, scan.groups) })
-				scan.err = errors.Join(scan.err, err)
-			}
-		})
-	}
-	wg.Wait()
+	scans, err := phpsrc.InspectAll(paths,
+		func() testScan { return testScan{map[string]struct{}{}, map[string]struct{}{}} },
+		func(scan testScan, f *phpsrc.File) { scanTests(f, scan.tests, scan.groups) })
+	b.note(err)
 	tests, groups := map[string]struct{}{}, map[string]struct{}{}
 	for _, scan := range scans {
-		b.note(scan.err)
 		maps.Copy(tests, scan.tests)
 		maps.Copy(groups, scan.groups)
 	}
@@ -61,8 +41,14 @@ func (b *builder) testNamesAndGroups(dir string) ([]string, []string) {
 }
 
 func scanTests(f *phpsrc.File, tests, groups map[string]struct{}) {
+	var doc phpdoc.Doc
 	for d := range f.Tree.Docs() {
-		groupTags(d.Doc.Text(f.Src), groups)
+		doc.Parse(f.Src, d.Doc)
+		for _, tag := range doc.Tags {
+			if tag.Name.Text(f.Src) == groupTag && tag.Description.End > tag.Description.Start {
+				groups[tag.Description.Text(f.Src)] = struct{}{}
+			}
+		}
 	}
 	ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
 		switch n.Kind() {
@@ -76,10 +62,9 @@ func scanTests(f *phpsrc.File, tests, groups map[string]struct{}) {
 			m := ast.Narrow[ast.Method](n)
 			groupAttributes(f, m.Attrs(), groups)
 			name := f.Text(m.Name().Node())
-			doc := m.Doc()
 			if (strings.HasPrefix(name, testMethodPrefix) && len(name) > len(testMethodPrefix)) ||
 				hasAttribute(f, m.Attrs(), testAttribute) ||
-				(doc.End > doc.Start && hasTestTag(doc.Text(f.Src))) {
+				hasTag(f.Src, &doc, m.Doc(), testTag) {
 				tests[name] = struct{}{}
 			}
 		case ast.KindCall:
@@ -121,36 +106,10 @@ func groupAttributes(f *phpsrc.File, groups ast.Nodes[ast.AttributeGroup], out m
 	}
 }
 
-func hasTestTag(doc string) bool {
-	for {
-		i := strings.Index(doc, testTag)
-		if i < 0 {
-			return false
-		}
-		doc = doc[i+len(testTag):]
-		if doc == "" || doc[0] == ' ' || doc[0] == '\t' || doc[0] == '\n' || doc[0] == '\r' || doc[0] == '*' || doc[0] == '}' {
-			return true
-		}
+func hasTag(src string, doc *phpdoc.Doc, comment ast.Span, name string) bool {
+	if comment.End <= comment.Start {
+		return false
 	}
-}
-
-func groupTags(doc string, out map[string]struct{}) {
-	for {
-		i := strings.Index(doc, groupTag)
-		if i < 0 {
-			return
-		}
-		doc = doc[i+len(groupTag):]
-		if doc == "" || (doc[0] != ' ' && doc[0] != '\t') {
-			continue
-		}
-		rest := strings.TrimLeft(doc, " \t")
-		end := strings.IndexAny(rest, " \t\r\n*}")
-		if end < 0 {
-			end = len(rest)
-		}
-		if end > 0 {
-			out[rest[:end]] = struct{}{}
-		}
-	}
+	doc.Parse(src, comment)
+	return slices.ContainsFunc(doc.Tags, func(t phpdoc.Tag) bool { return t.Name.Text(src) == name })
 }

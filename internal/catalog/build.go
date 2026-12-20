@@ -1,9 +1,11 @@
 package catalog
 
 import (
-	"bytes"
+	"encoding/xml"
 	"errors"
+	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -30,12 +32,14 @@ const (
 	completionScripts = "Resources"
 	completionPrefix  = "completion."
 	descriptorHelper  = "Helper/DescriptorHelper.php"
-	registerNeedle    = "->register("
+	errPhpunit        = "reading the test suites of %s: %w"
+	schemaClass       = "Schema"
+	createMethod      = "create"
+	tableParam        = "table"
+	registerMethod    = "register"
+	formatParam       = "format"
 	serviceProvider   = "ServiceProvider.php"
 	publishesNeedle   = "publishes"
-	schemaCreate      = "Schema::create("
-	testsuiteTag      = "<testsuite "
-	testsuiteNameAttr = `name="`
 )
 
 var (
@@ -264,55 +268,76 @@ func envNames(dir string) []string {
 	return sorted(set)
 }
 
-func quotedAfter(src, needle string, out map[string]struct{}) {
-	for {
-		i := strings.Index(src, needle)
-		if i < 0 {
-			return
+type firstArgument func(f *phpsrc.File, n ast.Node) (ast.Expr, bool)
+
+func staticCallArgument(class, method, param string) firstArgument {
+	return func(f *phpsrc.File, n ast.Node) (ast.Expr, bool) {
+		call, ok := ast.As[ast.StaticCall](n)
+		if !ok || !strings.EqualFold(f.Identifier(call.Name()), method) || !strings.EqualFold(phpsrc.ShortName(f.Class(call.Class())), class) {
+			return ast.Expr{}, false
 		}
-		src = strings.TrimLeft(src[i+len(needle):], " \t\r\n")
-		if len(src) == 0 || (src[0] != '\'' && src[0] != '"') {
-			continue
-		}
-		if end := strings.IndexByte(src[1:], src[0]); end > 0 {
-			out[src[1:1+end]] = struct{}{}
-		}
+		return f.Arg(call.Args(), 0, param), true
 	}
 }
 
-func (b *builder) tableNames(dir string) []string {
-	set := map[string]struct{}{}
-	project.WalkPHP(dir, func(path string) {
-		if data, ok := b.read(path); ok {
-			quotedAfter(string(data), schemaCreate, set)
+func methodCallArgument(method, param string) firstArgument {
+	return func(f *phpsrc.File, n ast.Node) (ast.Expr, bool) {
+		call, ok := ast.As[ast.MethodCall](n)
+		if !ok || !strings.EqualFold(f.Identifier(call.Name()), method) {
+			return ast.Expr{}, false
 		}
+		return f.Arg(call.Args(), 0, param), true
+	}
+}
+
+func callStrings(f *phpsrc.File, argument firstArgument, out map[string]struct{}) {
+	ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
+		if arg, ok := argument(f, n); ok {
+			if s, ok := f.String(arg); ok && s != "" {
+				out[s] = struct{}{}
+			}
+		}
+		return true
 	})
+}
+
+func (b *builder) tableNames(dir string) []string {
+	var paths []string
+	project.WalkPHP(dir, func(path string) { paths = append(paths, path) })
+	created := staticCallArgument(schemaClass, createMethod, tableParam)
+	sets, err := phpsrc.InspectAll(paths,
+		func() map[string]struct{} { return map[string]struct{}{} },
+		func(set map[string]struct{}, f *phpsrc.File) { callStrings(f, created, set) })
+	b.note(err)
+	set := map[string]struct{}{}
+	for _, s := range sets {
+		maps.Copy(set, s)
+	}
 	return sorted(set)
+}
+
+type phpunitConfig struct {
+	Suites []struct {
+		Name string `xml:"name,attr"`
+	} `xml:"testsuites>testsuite"`
 }
 
 func (b *builder) testsuiteNames(dir string) []string {
 	set := map[string]struct{}{}
 	for _, name := range phpunitFiles {
-		data, ok := b.read(filepath.Join(dir, name))
+		path := filepath.Join(dir, name)
+		data, ok := b.read(path)
 		if !ok {
 			continue
 		}
-		src := string(data)
-		for {
-			i := strings.Index(src, testsuiteTag)
-			if i < 0 {
-				break
-			}
-			src = src[i+len(testsuiteTag):]
-			tag := src
-			if end := strings.IndexByte(tag, '>'); end >= 0 {
-				tag = tag[:end]
-			}
-			if j := strings.Index(tag, testsuiteNameAttr); j >= 0 {
-				rest := tag[j+len(testsuiteNameAttr):]
-				if end := strings.IndexByte(rest, '"'); end > 0 {
-					set[rest[:end]] = struct{}{}
-				}
+		var config phpunitConfig
+		if err := xml.Unmarshal(data, &config); err != nil {
+			b.note(fmt.Errorf(errPhpunit, path, err))
+			continue
+		}
+		for _, suite := range config.Suites {
+			if suite.Name != "" {
+				set[suite.Name] = struct{}{}
 			}
 		}
 	}
@@ -402,49 +427,53 @@ func (b *builder) descriptorFormats(packages []autoload.Package) []string {
 	if i < 0 {
 		return nil
 	}
-	data, ok := b.read(filepath.Join(packages[i].Dir, descriptorHelper))
-	if !ok {
-		return nil
-	}
 	set := map[string]struct{}{}
-	quotedAfter(string(data), registerNeedle, set)
+	b.parse(filepath.Join(packages[i].Dir, descriptorHelper), func(f *phpsrc.File) {
+		callStrings(f, methodCallArgument(registerMethod, formatParam), set)
+	})
 	return sorted(set)
 }
 
+type providerScan struct{ providers, tags map[string]struct{} }
+
 func (b *builder) providersAndTags(in Inputs) ([]string, []string) {
-	providers := map[string]struct{}{}
-	tags := map[string]struct{}{}
-	scan := func(path string) {
-		data, ok := b.read(path)
-		if !ok || !bytes.Contains(data, []byte(publishesNeedle)) {
-			return
-		}
-		b.parse(path, func(f *phpsrc.File) { publishTags(f, tags) })
-	}
-	project.WalkPHP(filepath.Join(in.Project.Dir, providersDir), func(path string) {
-		b.parse(path, func(f *phpsrc.File) {
-			for _, c := range f.ClassLikes() {
-				providers[c.Name] = struct{}{}
-			}
-		})
-		scan(path)
-	})
+	appDir := filepath.Join(in.Project.Dir, providersDir)
+	var paths []string
+	project.WalkPHP(appDir, func(path string) { paths = append(paths, path) })
+	listed := map[string]struct{}{}
 	for _, p := range in.Packages {
 		for _, provider := range p.Providers {
-			providers[strings.TrimPrefix(provider, `\`)] = struct{}{}
+			listed[strings.TrimPrefix(provider, `\`)] = struct{}{}
 			if path := in.Locator.Locate(provider); path != "" {
-				scan(path)
+				paths = append(paths, path)
 			}
 		}
 		if p.Name == autoload.FrameworkPackage {
 			project.WalkPHP(p.Dir, func(path string) {
 				if strings.HasSuffix(path, serviceProvider) {
-					scan(path)
+					paths = append(paths, path)
 				}
 			})
 		}
 	}
-	return sorted(providers), sorted(tags)
+	slices.Sort(paths)
+	scans, err := phpsrc.InspectAll(slices.Compact(paths),
+		func() providerScan { return providerScan{map[string]struct{}{}, map[string]struct{}{}} },
+		func(scan providerScan, f *phpsrc.File) {
+			if strings.HasPrefix(f.Path, appDir) {
+				for _, c := range f.ClassLikes() {
+					scan.providers[c.Name] = struct{}{}
+				}
+			}
+			publishTags(f, scan.tags)
+		})
+	b.note(err)
+	tags := map[string]struct{}{}
+	for _, scan := range scans {
+		maps.Copy(listed, scan.providers)
+		maps.Copy(tags, scan.tags)
+	}
+	return sorted(listed), sorted(tags)
 }
 
 func publishTags(f *phpsrc.File, out map[string]struct{}) {

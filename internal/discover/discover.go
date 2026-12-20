@@ -1,18 +1,14 @@
 package discover
 
 import (
-	"bytes"
 	"cmp"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 
 	"github.com/stubbedev/php-parser-go/ast"
 
@@ -39,11 +35,7 @@ const (
 	registerCommands = "commands"
 )
 
-var (
-	commandMarkers = [][]byte{[]byte("signature"), []byte("Signature"), []byte("$name"), []byte("AsCommand"), []byte("setName"), []byte("defaultName")}
-	commandNeedle  = []byte("Command")
-	bases          = []string{laravelCommand, symfonyCommand}
-)
+var bases = []string{laravelCommand, symfonyCommand}
 
 type Result struct {
 	Commands []console.Command
@@ -109,20 +101,7 @@ func Discover(in Inputs) (Result, error) {
 func parseCandidates(paths []string) ([]*phpsrc.File, error) {
 	files := make([]*phpsrc.File, len(paths))
 	errs := make([]error, len(paths))
-	var next atomic.Int64
-	var wg sync.WaitGroup
-	for range min(runtime.GOMAXPROCS(0), len(paths)) {
-		wg.Go(func() {
-			for {
-				i := int(next.Add(1)) - 1
-				if i >= len(paths) {
-					return
-				}
-				files[i], errs[i] = parseCandidate(paths[i])
-			}
-		})
-	}
-	wg.Wait()
+	phpsrc.Each(len(paths), func(_, i int) { files[i], errs[i] = parseCandidate(paths[i]) })
 	return files, errors.Join(errs...)
 }
 
@@ -133,9 +112,6 @@ func parseCandidate(path string) (*phpsrc.File, error) {
 	}
 	if err != nil {
 		return nil, fmt.Errorf(errRead, path, err)
-	}
-	if !bytes.Contains(data, commandNeedle) || !containsAny(data, commandMarkers) {
-		return nil, nil
 	}
 	return phpsrc.Parse(path, string(data))
 }
@@ -207,12 +183,34 @@ func (d *discoverer) classFiles(f *phpsrc.File, n ast.Node) []string {
 
 func packagePaths(dir string) []string {
 	var paths []string
-	walkCommandFiles(dir, false, func(path string) { paths = append(paths, path) })
+	walkCommandFiles(dir, scopeSuffixed, func(path string) { paths = append(paths, path) })
 	slices.Sort(paths)
 	return paths
 }
 
-func walkCommandFiles(dir string, inCommands bool, visit func(string)) {
+type scope uint8
+
+const (
+	scopeSuffixed scope = iota
+	scopeDirect
+	scopeRecursive
+)
+
+func (s scope) enter(dir string) scope {
+	switch {
+	case s == scopeRecursive || dir == commandsDir || dir == commandDir:
+		return scopeRecursive
+	case dir == project.ConsoleDir:
+		return scopeDirect
+	}
+	return scopeSuffixed
+}
+
+func (s scope) includes(file string) bool {
+	return s != scopeSuffixed || strings.HasSuffix(file, commandSuffix)
+}
+
+func walkCommandFiles(dir string, in scope, visit func(string)) {
 	f, err := os.Open(dir)
 	if err != nil {
 		return
@@ -229,8 +227,8 @@ func walkCommandFiles(dir string, inCommands bool, visit func(string)) {
 			if project.Ignored(name) || name == "tests" || name == "Tests" || name == "stubs" {
 				continue
 			}
-			walkCommandFiles(filepath.Join(dir, name), inCommands || name == project.ConsoleDir || name == commandsDir || name == commandDir, visit)
-		case e.Type().IsRegular() && project.IsPHP(name) && (inCommands || strings.HasSuffix(name, commandSuffix)):
+			walkCommandFiles(filepath.Join(dir, name), in.enter(name), visit)
+		case e.Type().IsRegular() && project.IsPHP(name) && in.includes(name):
 			visit(filepath.Join(dir, name))
 		}
 	}
@@ -247,15 +245,6 @@ func (d *discoverer) classes(f *phpsrc.File) {
 		}
 		d.add(cmd, sources)
 	}
-}
-
-func containsAny(data []byte, needles [][]byte) bool {
-	for _, n := range needles {
-		if bytes.Contains(data, n) {
-			return true
-		}
-	}
-	return false
 }
 
 func (d *discoverer) add(cmd console.Command, sources []extract.Source) {
