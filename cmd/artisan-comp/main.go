@@ -116,13 +116,14 @@ func run(args []string) int {
 		}
 	}
 	e := engine.New(engine.Config{
-		Cache:   dir,
-		Version: artisan.Version(),
-		PHP:     php.Exec{Binary: phpBinary},
-		Native:  native,
-		Now:     time.Now,
-		Spawn:   spawn,
-		Warn:    func(err error) { fmt.Fprintln(os.Stderr, err) },
+		Cache:     dir,
+		Version:   artisan.Version(),
+		PHP:       php.Exec{Binary: phpBinary},
+		Native:    native,
+		Now:       time.Now,
+		Spawn:     spawn,
+		Warn:      func(err error) { fmt.Fprintln(os.Stderr, err) },
+		LookupEnv: os.LookupEnv,
 	})
 	req := complete.Request{Words: inv.words, Current: inv.current}
 	switch inv.command {

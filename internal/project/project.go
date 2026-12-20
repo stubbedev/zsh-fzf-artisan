@@ -38,10 +38,12 @@ const (
 	nodeModules        = "node_modules"
 	hiddenPrefix       = string(rune(token.CharDot))
 
-	errResolve  = "resolving %s: %w"
-	errManifest = "reading the autoload roots of %s: %w"
-	errMissing  = "no %s file in %s or any parent directory: %w"
-	errNotFound = ArtisanFile + " not found"
+	errResolve   = "resolving %s: %w"
+	errManifest  = "reading the autoload roots of %s: %w"
+	errVendor    = "reading the vendor directory of %s: %w"
+	EnvVendorDir = "COMPOSER_VENDOR_DIR"
+	errMissing   = "no %s file in %s or any parent directory: %w"
+	errNotFound  = ArtisanFile + " not found"
 )
 
 var PhpunitConfigs = []string{phpunitXML, phpunitXMLDist, phpunitDistXML}
@@ -80,19 +82,41 @@ type manifest struct {
 	Autoload struct {
 		PSR4 map[string]json.RawMessage `json:"psr-4"`
 	} `json:"autoload"`
+	Config struct {
+		VendorDir string `json:"vendor-dir"`
+	} `json:"config"`
+}
+
+func (p Project) manifest() (manifest, error) {
+	var m manifest
+	data, err := os.ReadFile(p.Path(Manifest))
+	if errors.Is(err, fs.ErrNotExist) {
+		return m, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(data, &m)
+	}
+	return m, err
+}
+
+func (p Project) Vendor(lookupEnv func(string) (string, bool)) (string, error) {
+	if dir, ok := lookupEnv(EnvVendorDir); ok && dir != token.TextNone {
+		return p.Path(dir), nil
+	}
+	m, err := p.manifest()
+	if err != nil {
+		return p.Path(VendorDir), fmt.Errorf(errVendor, p.Path(Manifest), err)
+	}
+	if m.Config.VendorDir != token.TextNone {
+		return p.Path(m.Config.VendorDir), nil
+	}
+	return p.Path(VendorDir), nil
 }
 
 func (p Project) SourceRoots() ([]string, error) {
 	roots := []string{p.Path(AppDir)}
-	data, err := os.ReadFile(p.Path(Manifest))
-	if errors.Is(err, fs.ErrNotExist) {
-		return roots, nil
-	}
+	m, err := p.manifest()
 	if err != nil {
-		return roots, fmt.Errorf(errManifest, p.Path(Manifest), err)
-	}
-	var m manifest
-	if err := json.Unmarshal(data, &m); err != nil {
 		return roots, fmt.Errorf(errManifest, p.Path(Manifest), err)
 	}
 	for _, raw := range m.Autoload.PSR4 {

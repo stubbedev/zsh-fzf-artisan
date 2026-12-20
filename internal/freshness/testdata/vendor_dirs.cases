@@ -1,0 +1,3 @@
+# fixture manifest  COMPOSER_VENDOR_DIR ("" when unset)  vendor dir installed.json is under
+vendor_dir/composer.json  ""            lib/deps
+vendor_dir/composer.json  third/party   third/party

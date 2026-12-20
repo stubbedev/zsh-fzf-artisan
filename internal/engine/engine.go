@@ -33,13 +33,14 @@ const (
 type Spawner func(args []string) error
 
 type Config struct {
-	Cache   cache.Dir
-	Version string
-	PHP     php.Runner
-	Native  bool
-	Now     func() time.Time
-	Spawn   Spawner
-	Warn    func(error)
+	Cache     cache.Dir
+	Version   string
+	PHP       php.Runner
+	Native    bool
+	Now       func() time.Time
+	Spawn     Spawner
+	Warn      func(error)
+	LookupEnv func(string) (string, bool)
 }
 
 type Engine struct{ cfg Config }

@@ -26,7 +26,6 @@ const (
 	composerDir   = "composer"
 	installedName = "installed.json"
 	Lockfile      = "composer.lock"
-	Installed     = project.VendorDir + token.TextPathSeparator + composerDir + token.TextPathSeparator + installedName
 
 	errLoad      = "loading composer autoload for %s: %w"
 	errInstalled = "reading %s: %w"
@@ -99,7 +98,7 @@ type installedPackage struct {
 }
 
 func (a *Autoload) InstalledPath() string {
-	return filepath.Join(a.VendorDir(), composerDir, installedName)
+	return InstalledPath(a.VendorDir())
 }
 
 func (a *Autoload) Packages() ([]Package, error) {
@@ -129,4 +128,8 @@ func (a *Autoload) Packages() ([]Package, error) {
 		out = append(out, Package{Name: p.Name, Dir: dir, Providers: p.Extra.Laravel.Providers, Requires: p.Require})
 	}
 	return out, nil
+}
+
+func InstalledPath(vendorDir string) string {
+	return filepath.Join(vendorDir, composerDir, installedName)
 }

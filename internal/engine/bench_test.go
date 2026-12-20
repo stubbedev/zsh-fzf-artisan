@@ -26,12 +26,13 @@ var errNoPHP = errors.New(noPHP)
 func benchEngine(b *testing.B, dir cache.Dir) *engine.Engine {
 	b.Helper()
 	return engine.New(engine.Config{
-		Cache:   dir,
-		Version: benchVersion,
-		PHP:     &fakePHP{err: errNoPHP},
-		Now:     time.Now,
-		Spawn:   func([]string) error { return nil },
-		Warn:    func(err error) { b.Fatal(err) },
+		Cache:     dir,
+		Version:   benchVersion,
+		PHP:       &fakePHP{err: errNoPHP},
+		Now:       time.Now,
+		Spawn:     func([]string) error { return nil },
+		Warn:      func(err error) { b.Fatal(err) },
+		LookupEnv: noEnv,
 	})
 }
 

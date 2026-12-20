@@ -126,7 +126,9 @@ func (s *session) reopen() error {
 
 func (s *session) refresh() (bool, error) {
 	now := s.e.cfg.Now()
-	catalogStale := !s.snap.HasCatalog() || freshness.CatalogSources(s.project).UnixNano() > s.snap.CatalogAt
+	catalogNewest, err := freshness.CatalogSources(s.project, s.e.cfg.LookupEnv)
+	s.warn(err)
+	catalogStale := !s.snap.HasCatalog() || catalogNewest.UnixNano() > s.snap.CatalogAt
 	var catalogDone <-chan built
 	if catalogStale {
 		done, err := s.startCatalog()
@@ -158,7 +160,7 @@ func (s *session) defsStale(now time.Time) bool {
 	case s.snap.Origin == snapshot.OriginStatic && now.Sub(time.Unix(0, s.snap.DefsAt)) > staticRetry:
 		return true
 	}
-	newest, err := freshness.CommandSources(s.project)
+	newest, err := freshness.CommandSources(s.project, s.e.cfg.LookupEnv)
 	s.warn(err)
 	return newest.UnixNano() > s.snap.DefsAt
 }

@@ -2,9 +2,9 @@ package freshness
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,13 +26,13 @@ const (
 
 var (
 	commandFiles = []string{
-		project.Manifest, autoload.Lockfile, autoload.Installed, project.ConsoleRoutes, project.BootstrapApp,
+		project.Manifest, autoload.Lockfile, project.ConsoleRoutes, project.BootstrapApp,
 		project.BootstrapProviders, project.AppConfig, project.ConsoleKernel,
 	}
 	catalogDirs = []string{
 		project.ConfigDir, project.TestsDir, project.MigrationsDir, project.SeedersDir, project.ModelsDir, project.ProvidersDir, project.EventsDir, project.RoutesDir,
 	}
-	catalogFiles = append(slices.Clone(project.PhpunitConfigs), autoload.Installed)
+	catalogFiles = project.PhpunitConfigs
 )
 
 type newest struct{ t time.Time }
@@ -53,9 +53,16 @@ func modTime(path string) (time.Time, bool) {
 	return info.ModTime(), true
 }
 
-func CommandSources(p project.Project) (time.Time, error) {
+func installed(p project.Project, lookupEnv func(string) (string, bool)) (string, error) {
+	vendor, err := p.Vendor(lookupEnv)
+	return autoload.InstalledPath(vendor), err
+}
+
+func CommandSources(p project.Project, lookupEnv func(string) (string, bool)) (time.Time, error) {
 	var n newest
 	n.file(p.Artisan)
+	installedJSON, vendorErr := installed(p, lookupEnv)
+	n.file(installedJSON)
 	for _, rel := range commandFiles {
 		n.file(p.Path(rel))
 	}
@@ -64,11 +71,13 @@ func CommandSources(p project.Project) (time.Time, error) {
 		consolePHP(root, &n)
 	}
 	n.offer(gitHeadTime(p.Dir))
-	return n.t, err
+	return n.t, errors.Join(vendorErr, err)
 }
 
-func CatalogSources(p project.Project) time.Time {
+func CatalogSources(p project.Project, lookupEnv func(string) (string, bool)) (time.Time, error) {
 	var n newest
+	installedJSON, err := installed(p, lookupEnv)
+	n.file(installedJSON)
 	for _, rel := range catalogDirs {
 		phpTree(p.Path(rel), &n)
 	}
@@ -85,7 +94,7 @@ func CatalogSources(p project.Project) time.Time {
 		}
 	}
 	n.offer(gitHeadTime(p.Dir))
-	return n.t
+	return n.t, err
 }
 
 func readDir(dir string) []os.DirEntry {

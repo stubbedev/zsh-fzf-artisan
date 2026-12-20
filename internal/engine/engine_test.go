@@ -180,7 +180,8 @@ func newHarnessWith(t *testing.T, listFile string, phpErr error, native bool) *h
 			h.spawned = append(h.spawned, args)
 			return nil
 		},
-		Warn: func(err error) { t.Errorf(errWarning, err) },
+		Warn:      func(err error) { t.Errorf(errWarning, err) },
+		LookupEnv: noEnv,
 	})
 	return h
 }
@@ -317,3 +318,5 @@ func TestUnknownCommandOffersItsNamespace(t *testing.T) {
 	h := newHarness(t, nil, false)
 	checkGolden(t, namespaceGolden, h.complete(t, requests(t)(requestNamespace)))
 }
+
+func noEnv(string) (string, bool) { return token.TextNone, false }
