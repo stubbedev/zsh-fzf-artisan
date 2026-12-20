@@ -65,10 +65,13 @@ guard	api	token
 test	ThingTest	tests/ThingTest.php
 test	UserTest	tests/Unit/UserTest.php
 test	adds numbers	tests/Feature/PestTest.php
+test	divides	tests/Feature/PestTest.php
 test	itUsesAttribute	tests/ThingTest.php
 test	itUsesDocblock	tests/ThingTest.php
 test	itUsesFqcnAttribute	tests/ThingTest.php
 test	math	tests/Feature/PestTest.php
+test	multiplies	tests/Feature/PestTest.php
+test	runs in a test case	tests/Feature/PestTest.php
 test	subtracts numbers	tests/Feature/PestTest.php
 test	testClassic	2 files
 test	testOne	tests/ThingTest.php
@@ -81,9 +84,14 @@ table	orders
 table	users
 suite	Feature
 suite	Unit
+group	browser
+group	documented
+group	feature	5 tests
 group	integration	1 test
 group	legacy	1 test
-group	slow	6 tests
+group	math	3 tests
+group	pest-file	5 tests
+group	slow	7 tests
 group	stray	1 test
 route	admin.dashboard	GET|HEAD admin/dashboard
 route	admin.hook	ANY admin/hook

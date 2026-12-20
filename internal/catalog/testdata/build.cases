@@ -14,8 +14,8 @@ make:policy option guard web api
 auth:clear-resets argument name users
 queue:work option queue default jobs
 queue:monitor argument queues default jobs
-test option filter ThingTest UserTest "adds numbers" itUsesAttribute itUsesDocblock itUsesFqcnAttribute math "subtracts numbers" testClassic testOne testTwo
-test option group integration legacy slow stray
+test option filter ThingTest UserTest "adds numbers" divides itUsesAttribute itUsesDocblock itUsesFqcnAttribute math multiplies "runs in a test case" "subtracts numbers" testClassic testOne testTwo
+test option group browser documented feature integration legacy math pest-file slow stray
 test option testsuite Feature Unit
 test option exclude-testsuite Feature Unit
 migrate option path database/migrations/2024_01_01_000000_create_users_table.php

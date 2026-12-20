@@ -44,7 +44,7 @@ Without fzf the same candidates come through native zsh completion, filtered by 
   - model classes (`--model=`, `make:controller --parent=`), seeder classes (`db:seed --class=`, `--seeder=`), event classes (`make:listener --event=`, `event:list --event=`)
   - service providers of the app and of installed packages (`vendor:publish --provider=`) and publish tags (`vendor:publish --tag=`)
   - config keys, dotted (`config:show app.name`), framework config files (`config:publish`), and connection/store/disk/guard/password-broker names (`db` and `db:*` complete database connections, `queue:*` queue connections)
-  - test names for `test --filter=` and `--exclude-filter=` (PHPUnit classes, `test*`/`#[Test]`/`@test` methods, and Pest `it`/`test`/`describe` descriptions), suites for `test --testsuite=` and `--exclude-testsuite=` (phpunit.xml), groups for `test --group=` (`#[Group]`/`@group`)
+  - test names for `test --filter=` and `--exclude-filter=` (PHPUnit classes, `test*`/`#[Test]`/`@test` methods, and Pest `it`/`test`/`describe` descriptions), suites for `test --testsuite=` and `--exclude-testsuite=` (phpunit.xml), groups for `test --group=` (`#[Group]`/`@group`, and Pest's `->group()` on `it`/`test`/`describe` and on `uses()`/`pest()`, in a test file or with `->in()` in `Pest.php`; each with the number of tests in it)
   - migration file paths (`migrate --path=`), described as `ran, batch N`, `pending` or `skipped` when php can reach the database; table names from `Schema::create()` (`db:table`, `make:migration --table=`)
   - route names (`route:list --name=`) and URIs (`route:list --path=`), queue names from config/queue.php (`--queue=`, `queue:monitor`)
   - HTTP methods (`route:list --method=`), environments (`--env=`)
