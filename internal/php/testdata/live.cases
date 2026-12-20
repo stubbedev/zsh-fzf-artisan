@@ -1,0 +1,8 @@
+# section (runtime values)                                                    command    kind      name    whether only live completion can answer
+"?\tapp:sync\targument\tsource\napp:sync\toption\tmode\tfast\n"                  app:sync   argument  source  true
+"?\tapp:sync\targument\tsource\napp:sync\toption\tmode\tfast\n"                  app:sync   option    source  false
+"?\tapp:sync\targument\tsource\napp:sync\toption\tmode\tfast\n"                  app:sync   argument  sourc   false
+"?\tapp:sync\targument\tsource\napp:sync\toption\tmode\tfast\n"                  app:syn    argument  source  false
+"!\tx: y\n?\tdb:table\targument\ttable\n"                                        db:table   argument  table   true
+"!\tx: ?\tdb:table\targument\ttable\n"                                           db:table   argument  table   false
+"app:sync\toption\tmode\tfast\n"                                                 app:sync   option    mode    false

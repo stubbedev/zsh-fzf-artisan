@@ -232,16 +232,19 @@ Some values only exist once Laravel boots: `suggestedValues` closures of options
 
 The same php process reads the migration statuses (`ran, batch N`, `pending`, `skipped`), shown as the descriptions of `migrate --path=` values. They are read again when `database/` changes and at most once a minute while you complete. When the database can't be reached there are simply no statuses; `doctor` shows the reason as a warning.
 
-#### Live completion (opt-in)
+#### Live completion
 
-Values that depend on the words typed before them, or that change between refreshes (failed job IDs, rows of a table), can only come from asking Laravel at the moment you press Tab. Set `ARTISAN_COMP_NATIVE=1` to let the completer call Laravel's `_complete` for those:
+Values that depend on the words typed before them, or that change between refreshes (failed job IDs, rows of a table), can only come from asking Laravel at the moment you press Tab. The runtime collection notes every argument and option whose completion is a closure (a `suggestedValues` closure or a `complete()` override) but found nothing with no other words typed; Tab on one of those, when the sources, the well-known values and the runtime values all find nothing, calls Laravel's `_complete` with the whole command line. That costs an artisan boot (~200-400ms) on those Tabs and nothing on the rest; results are cached for 60 seconds per command line, so repeated Tabs on the same line don't re-boot. Without php there are no runtime values, so nothing is ever asked live.
+
+`ARTISAN_COMP_NATIVE` changes where it applies:
 
 ```sh
 # ~/.zshrc
-export ARTISAN_COMP_NATIVE=1
+export ARTISAN_COMP_NATIVE=1  # also for values with no completion closure, whenever every cached source is empty
+export ARTISAN_COMP_NATIVE=0  # never run php on Tab
 ```
 
-It is consulted **only** when source parsing, the well-known values and the runtime values above all find nothing for the value you're completing, so it costs an artisan boot (~200-400ms) on those tabs and nothing on the rest. Results are cached for 60 seconds, so repeated tabs on the same value don't re-boot. Off by default.
+`1`, `true` and `yes` mean always; `0`, `false` and `no` mean never; unset or empty is the default above. `artisan-comp doctor` shows the setting in effect.
 
 ## How it works
 
@@ -257,7 +260,7 @@ The binary:
 - Offers the options `artisan test` forwards to the test runner without declaring them: every option of the installed PHPUnit (`LONG_OPTIONS` of its argument parser, described from its help text) and Pest (its help text, value modes from its `InputOption`s), read from vendor sources at refresh; `artisan test`'s own options win on a name clash. Without either installed, it offers `--filter`, `--group`, `--exclude-group` and `--testsuite`
 - Offers zsh file completion for path-shaped options with no known values, and fzf multi-select for repeatable options
 - After a php listing, collects every command's runtime completion values and the migration statuses in one background php process (see Runtime values)
-- Optionally bridges to Laravel's `_complete` live when `ARTISAN_COMP_NATIVE=1`, consulted only when every cached source comes up empty (results cached for 60s)
+- Bridges to Laravel's `_complete` live for values only a completion closure can produce (or for every empty value with `ARTISAN_COMP_NATIVE=1`, never with `0`), consulted only when every cached source comes up empty (results cached for 60s per command line)
 
 `artisan-comp describe --cwd DIR -- COMMAND` prints a command's arguments and options from the snapshot; the fzf preview uses it.
 

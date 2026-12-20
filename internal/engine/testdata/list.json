@@ -6,5 +6,5 @@
    "arguments":{"id":{"name":"id","is_required":false,"is_array":true,"description":"","default":[]}},"options":[]}},
  {"name":"migrate","description":"Run the database migrations","usage":["migrate"],"definition":{
    "arguments":[],
-   "options":{"path":{"name":"--path","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":true,"description":"The path(s) to the migrations files","default":[]}}}}
+   "options":{"path":{"name":"--path","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":true,"description":"The path(s) to the migrations files","default":[]},"isolated":{"name":"--isolated","shortcut":"","accept_value":true,"is_value_required":false,"is_multiple":false,"description":"Do not run the command if another instance of the command is already running","default":false}}}}
 ]}

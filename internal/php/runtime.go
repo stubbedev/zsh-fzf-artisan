@@ -37,6 +37,7 @@ const (
 	argSkip       = "--skip="
 
 	recordCommand   = "command"
+	recordLive      = "live"
 	recordMigration = "migration"
 	recordError     = "error"
 	recordDone      = "done"
@@ -54,6 +55,7 @@ const (
 	field         = string(rune(snapshot.FieldSeparator))
 	record        = string(rune(snapshot.RecordSeparator))
 	problemMarker = string(rune(token.CharBang))
+	liveMarker    = string(rune(token.CharQuestion))
 	problemFormat = "%s: %s"
 
 	errEndedEarly = "output ended before the script finished"
@@ -65,24 +67,29 @@ const (
 	errBoot       = "booting the application: %w"
 )
 
-var (
-	ErrEndedEarly = errors.New(errEndedEarly)
-
-	kindTags = map[string]console.Kind{
-		console.KindArgument.String(): console.KindArgument,
-		console.KindOption.String():   console.KindOption,
-	}
-)
+var ErrEndedEarly = errors.New(errEndedEarly)
 
 type Runtime struct {
 	Values     []byte
 	Migrations []byte
 }
 
-type valueSet struct {
+type commandRef struct {
 	command string
 	ref     console.Ref
-	values  []complete.Candidate
+}
+
+func (r commandRef) compare(o commandRef) int {
+	return cmp.Or(cmp.Compare(r.command, o.command), cmp.Compare(r.ref.Kind, o.ref.Kind), cmp.Compare(r.ref.Name, o.ref.Name))
+}
+
+func (r commandRef) encodable() bool {
+	return !strings.ContainsAny(r.command+r.ref.Name, snapshot.FieldBreaks)
+}
+
+type valueSet struct {
+	commandRef
+	values []complete.Candidate
 }
 
 type migration struct {
@@ -92,6 +99,7 @@ type migration struct {
 
 type collector struct {
 	values     []valueSet
+	live       []commandRef
 	migrations []migration
 	problems   [2][]string
 	started    []string
@@ -194,7 +202,7 @@ func (c *collector) line(line []byte) error {
 	if err := json.Unmarshal(rec[0], &tag); err != nil {
 		return err
 	}
-	if kind, ok := kindTags[tag]; ok {
+	if kind, ok := console.ParseKind(tag); ok {
 		var set valueSet
 		var pairs [][2]string
 		if err := decode(rec[1:], &set.command, &set.ref.Name, &pairs); err != nil {
@@ -208,6 +216,18 @@ func (c *collector) line(line []byte) error {
 		return nil
 	}
 	switch tag {
+	case recordLive:
+		var r commandRef
+		var kindTag string
+		if err := decode(rec[1:], &kindTag, &r.command, &r.ref.Name); err != nil {
+			return err
+		}
+		kind, ok := console.ParseKind(kindTag)
+		if !ok {
+			return fmt.Errorf(errTag, kindTag)
+		}
+		r.ref.Kind = kind
+		c.live = append(c.live, r)
 	case recordCommand:
 		var name string
 		if err := decode(rec[1:], &name); err != nil {
@@ -272,12 +292,16 @@ func (c *collector) runtime(want Want) Runtime {
 }
 
 func (c *collector) encodeValues() []byte {
-	slices.SortStableFunc(c.values, func(a, b valueSet) int {
-		return cmp.Or(cmp.Compare(a.command, b.command), cmp.Compare(a.ref.Kind, b.ref.Kind), cmp.Compare(a.ref.Name, b.ref.Name))
-	})
+	slices.SortStableFunc(c.values, func(a, b valueSet) int { return a.compare(b.commandRef) })
+	slices.SortFunc(c.live, commandRef.compare)
 	b := appendProblems(nil, c.problems[valuesProblems])
+	for _, r := range slices.Compact(c.live) {
+		if r.encodable() {
+			b = appendRecord(b, r.liveRecord()...)
+		}
+	}
 	for _, set := range c.values {
-		if strings.ContainsAny(set.command+set.ref.Name, snapshot.FieldBreaks) {
+		if !set.encodable() {
 			continue
 		}
 		for _, v := range set.values {
@@ -295,6 +319,10 @@ func (c *collector) encodeMigrations() []byte {
 		}
 	}
 	return b
+}
+
+func (r commandRef) liveRecord() []string {
+	return []string{liveMarker, r.command, r.ref.Kind.String(), r.ref.Name}
 }
 
 func appendProblems(b []byte, problems []string) []byte {
@@ -343,6 +371,11 @@ func LookupValues(data []byte, command string, ref console.Ref) []complete.Candi
 	}
 }
 
+func Live(data []byte, command string, ref console.Ref) bool {
+	rec := appendRecord(nil, commandRef{command, ref}.liveRecord()...)
+	return bytes.HasPrefix(data, rec) || bytes.Contains(data, append([]byte(record), rec...))
+}
+
 func MigrationStatuses(data []byte) map[string]string {
 	statuses := map[string]string{}
 	for line := range snapshot.Records(data) {
@@ -367,9 +400,9 @@ func Problems(data []byte) []string {
 
 func Count(data []byte) int {
 	n := 0
-	prefix := []byte(problemMarker + field)
+	problem, live := []byte(problemMarker+field), []byte(liveMarker+field)
 	for line := range snapshot.Records(data) {
-		if !bytes.HasPrefix(line, prefix) {
+		if !bytes.HasPrefix(line, problem) && !bytes.HasPrefix(line, live) {
 			n++
 		}
 	}

@@ -43,13 +43,11 @@ const (
 	doctorCatalogTag  = "  %s: %d\n"
 	doctorRefreshed   = "refreshed:    %s\n"
 
-	phpMissing     = "  MISSING: "
-	nativeDisabled = "disabled"
-	nativeEnabled  = "enabled (" + EnvNative + ")"
-	ageMissing     = "missing"
-	ageSuffix      = " old"
-	refreshNever   = "never"
-	refreshSuffix  = " ago"
+	phpMissing    = "  MISSING: "
+	ageMissing    = "missing"
+	ageSuffix     = " old"
+	refreshNever  = "never"
+	refreshSuffix = " ago"
 )
 
 func (e *Engine) Describe(cwd, name string, w io.Writer) error {
@@ -74,17 +72,12 @@ func (e *Engine) Describe(cwd, name string, w io.Writer) error {
 }
 
 type DoctorInfo struct {
-	PHP    func(project.Project) (php.Resolved, error)
-	Native bool
+	PHP func(project.Project) (php.Resolved, error)
 }
 
 func (e *Engine) Doctor(cwd string, info DoctorInfo, w io.Writer) {
 	fmt.Fprintf(w, doctorVersion, e.cfg.Version)
-	native := nativeDisabled
-	if info.Native {
-		native = nativeEnabled
-	}
-	fmt.Fprintf(w, doctorNative, native)
+	fmt.Fprintf(w, doctorNative, e.cfg.Native)
 	fmt.Fprintf(w, doctorCacheDir, e.cfg.Cache)
 	s, err := e.open(cwd)
 	if err != nil {

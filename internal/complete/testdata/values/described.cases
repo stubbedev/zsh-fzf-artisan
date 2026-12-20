@@ -1,3 +1,3 @@
-# kind name values... ("value<TAB>description" carries a description)
-argument source "github\tGitHub API" gitlab
-option mode "fast\tskips checks" slow
+# source kind name values... ("value<TAB>description" carries a description)
+static  argument  source  "github\tGitHub API" gitlab
+static  option    mode    "fast\tskips checks" slow

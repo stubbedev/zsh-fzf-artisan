@@ -85,8 +85,9 @@ func (p Project) Path(suffix string) string {
 	return filepath.Join(string(p.dir), p.Key+suffix)
 }
 
-func (p Project) NativePath(command, key string) string {
-	return filepath.Join(string(p.dir), p.Key+nativeSeparator+hash(command+keySeparator+key)+suffixNative)
+func (p Project) NativePath(words []string, current int) string {
+	key := strconv.Itoa(current) + keySeparator + strings.Join(words, keySeparator)
+	return filepath.Join(string(p.dir), p.Key+nativeSeparator+hash(key)+suffixNative)
 }
 
 func hash(s string) string {

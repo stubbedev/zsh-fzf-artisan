@@ -27,6 +27,10 @@ const (
 	resolveCases     = "resolve.json"
 	collectCases     = "collect.json"
 	lookupCases      = "lookup.cases"
+	liveCases        = "live.cases"
+	liveFields       = 5
+	countCases       = "count.cases"
+	countFields      = 2
 	argvScript       = "argv.sh"
 	scriptGolden     = "script_argv"
 	artisanGolden    = "artisan_argv"
@@ -58,6 +62,8 @@ const (
 	errCollect   = "%s: %s = %q, want %q"
 	errCalls     = "%s: calls = %q, want %q"
 	errLookup    = "LookupValues(%q, %s, %v) = %v, want %v"
+	errLive      = "Live(%q, %s, %v) = %v, want %v"
+	errCount     = "Count(%q) = %d, want %d"
 	errWantName  = "unknown want %q"
 	errKindName  = "unknown kind %q"
 	errErrorName = "unknown error %q"
@@ -266,16 +272,20 @@ func TestCollect(t *testing.T) {
 	}
 }
 
+func caseRef(t *testing.T, kind, name string) console.Ref {
+	t.Helper()
+	k, ok := console.ParseKind(kind)
+	if !ok {
+		t.Fatalf(errKindName, kind)
+	}
+	return console.Ref{Kind: k, Name: name}
+}
+
 func TestLookupValues(t *testing.T) {
 	t.Parallel()
 
-	kinds := map[string]console.Kind{console.KindArgument.String(): console.KindArgument, console.KindOption.String(): console.KindOption}
 	for _, c := range casefile.Read(t, lookupCases) {
-		kind, ok := kinds[c[2]]
-		if !ok {
-			t.Fatalf(errKindName, c[2])
-		}
-		ref := console.Ref{Kind: kind, Name: c[3]}
+		ref := caseRef(t, c[2], c[3])
 		var want []complete.Candidate
 		for _, pair := range c[lookupFixedWords:] {
 			value, description, _ := strings.Cut(pair, candidateJoin)
@@ -283,6 +293,27 @@ func TestLookupValues(t *testing.T) {
 		}
 		if got := php.LookupValues([]byte(c[0]), c[1], ref); !reflect.DeepEqual(got, want) {
 			t.Errorf(errLookup, c[0], c[1], ref, got, want)
+		}
+	}
+}
+
+func TestLive(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range casefile.Fixed(t, liveCases, liveFields) {
+		ref := caseRef(t, c[2], c[3])
+		if got, want := php.Live([]byte(c[0]), c[1], ref), casefile.Bool(t, c[4]); got != want {
+			t.Errorf(errLive, c[0], c[1], ref, got, want)
+		}
+	}
+}
+
+func TestCount(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range casefile.Fixed(t, countCases, countFields) {
+		if got, want := php.Count([]byte(c[0])), casefile.Int(t, c[1]); got != want {
+			t.Errorf(errCount, c[0], got, want)
 		}
 	}
 }

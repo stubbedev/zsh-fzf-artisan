@@ -82,5 +82,15 @@
     "calls": [["--values"], ["--values", "--skip=a"], ["--values", "--skip=a", "--skip=b"]],
     "values": "!\ta: exit status 255\n!\tb: exit status 255\n!\tc: exit status 255\n!\truntime script: gave up after 3 attempts\n",
     "migrations": ""
+  },
+  {
+    "name": "refs whose completion closure found nothing are marked live, sorted, once, ahead of the values",
+    "want": ["values"],
+    "runs": [
+      {"out": "[\"command\",\"db:table\"]\n[\"live\",\"argument\",\"db:table\",\"table\"]\n[\"argument\",\"db:table\",\"connection\",[[\"mysql\",\"\"]]]\n[\"live\",\"option\",\"db:table\",\"queue\"]\n[\"live\",\"argument\",\"db:table\",\"table\"]\n[\"command\",\"app:sync\"]\n[\"live\",\"argument\",\"app:sync\",\"source\"]\n[\"done\"]\n"}
+    ],
+    "calls": [["--values"]],
+    "values": "?\tapp:sync\targument\tsource\n?\tdb:table\targument\ttable\n?\tdb:table\toption\tqueue\ndb:table\targument\tconnection\tmysql\n",
+    "migrations": ""
   }
 ]

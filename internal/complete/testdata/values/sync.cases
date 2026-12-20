@@ -1,5 +1,5 @@
-# kind name values...
-argument source github gitlab
-option mode fast slow
-option path a.php b.php
-native arg:target runtime
+# source kind name values...
+static  argument  source  github gitlab
+static  option    mode    fast slow
+static  option    path    a.php b.php
+native  argument  target  runtime

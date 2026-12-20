@@ -1,0 +1,8 @@
+# ARTISAN_COMP_NATIVE  Tab request in requests.cases  whether the Tab runs php
+""   retry_args        true
+"0"  retry_args        false
+"1"  retry_args        true
+""   migrate_isolated  false
+"1"  migrate_isolated  true
+""   sync_store        false
+"1"  sync_store        false

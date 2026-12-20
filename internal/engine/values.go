@@ -116,12 +116,12 @@ func (v *valueSource) commandNames(ref console.Ref) ([]complete.Candidate, bool)
 	return nil, false
 }
 
-func (v *valueSource) Native(key string) []complete.Candidate {
+func (v *valueSource) Native(ref console.Ref) []complete.Candidate {
 	e := v.s.e
-	if !e.cfg.Native {
+	if !e.cfg.Native.allows(php.Live(v.s.snap.Runtime, v.command, ref)) {
 		return nil
 	}
-	file := v.s.cache.NativePath(v.command, key)
+	file := v.s.cache.NativePath(v.req.Words, v.req.Current)
 	if t, ok := cache.ModTime(file); ok && e.cfg.Now().Sub(t) < nativeTTL {
 		if data, err := os.ReadFile(file); err == nil {
 			return decodeNative(data)

@@ -39,14 +39,8 @@ const (
 	errMatch      = "reading %s: %v\n"
 	errInvocation = "writing the artisan command line of %s: %w"
 
-	nativeOne  = "1"
-	nativeTrue = token.TextTrue
-	nativeYes  = "yes"
-
 	wordSeparator = string(rune(token.CharSpace))
 )
-
-var nativeOn = []string{nativeOne, nativeTrue, nativeYes}
 
 type invocation struct {
 	command string
@@ -117,11 +111,9 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	native := false
-	if v, ok := os.LookupEnv(engine.EnvNative); ok {
-		for _, on := range nativeOn {
-			native = native || v == on
-		}
+	native, err := engine.ParseNative(os.LookupEnv(engine.EnvNative))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 	}
 	e := engine.New(engine.Config{
 		Cache:     dir,
@@ -145,7 +137,7 @@ func run(args []string) int {
 		return report(e.Describe(inv.cwd, strings.Join(inv.words, wordSeparator), os.Stdout))
 	case engine.CommandDoctor:
 		locate := func(p project.Project) (php.Resolved, error) { return php.Locate(phpEnv, p) }
-		e.Doctor(inv.cwd, engine.DoctorInfo{PHP: locate, Native: native}, os.Stdout)
+		e.Doctor(inv.cwd, engine.DoctorInfo{PHP: locate}, os.Stdout)
 	default:
 		fmt.Fprintln(os.Stderr, usage)
 		return exitUsage

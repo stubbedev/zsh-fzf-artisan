@@ -1,6 +1,8 @@
 <?php
 
 use Illuminate\Contracts\Console\Kernel;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Command\LazyCommand;
 use Symfony\Component\Console\Completion\CompletionInput;
 use Symfony\Component\Console\Completion\CompletionSuggestions;
 
@@ -57,12 +59,17 @@ if (in_array('--values', $args, true) && class_exists(CompletionInput::class)) {
         try {
             $command->mergeApplicationDefinition();
             $native = $command->getNativeDefinition();
+            $completes = (new ReflectionMethod($command instanceof LazyCommand ? $command->getCommand() : $command, 'complete'))
+                ->getDeclaringClass()->getName() !== Command::class;
+            $closure = static fn ($input): bool => $completes || (method_exists($input, 'hasCompletion') && $input->hasCompletion());
             $placeholders = [];
             foreach ($native->getArguments() as $argument) {
                 $tokens = ['artisan', $name, ...$placeholders];
                 $values = $suggest($command, $tokens, count($tokens));
                 if ($values) {
                     $emit(['argument', $name, $argument->getName(), $values]);
+                } elseif ($closure($argument)) {
+                    $emit(['live', 'argument', $name, $argument->getName()]);
                 }
                 $placeholders[] = '_';
             }
@@ -73,6 +80,8 @@ if (in_array('--values', $args, true) && class_exists(CompletionInput::class)) {
                 $values = $suggest($command, ['artisan', $name, '--'.$option->getName().'='], 2);
                 if ($values) {
                     $emit(['option', $name, $option->getName(), $values]);
+                } elseif ($closure($option)) {
+                    $emit(['live', 'option', $name, $option->getName()]);
                 }
             }
         } catch (Throwable $e) {

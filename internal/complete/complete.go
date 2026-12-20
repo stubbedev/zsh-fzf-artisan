@@ -18,8 +18,7 @@ const (
 	multiPrefix    = "MULTI\t"
 	filesDirective = "__ARTISAN_FILES__"
 
-	nativeArgumentPrefix = "arg:"
-	commandArgument      = "command"
+	commandArgument = "command"
 
 	segmentPath      = "path"
 	segmentPaths     = "paths"
@@ -169,7 +168,7 @@ func (c Candidate) describedOr(hint string) string {
 
 type Values interface {
 	Static(ref console.Ref) []Candidate
-	Native(key string) []Candidate
+	Native(ref console.Ref) []Candidate
 }
 
 func Commands(commands []console.Command) []byte {
@@ -326,10 +325,11 @@ func Args(l Line, cmd *console.Command, values Values) []byte {
 	optionish := strings.HasPrefix(current, console.ShortcutPrefix)
 
 	optionValues := func(o *console.Option) []Candidate {
-		if v := values.Static(console.Ref{Kind: console.KindOption, Name: o.Name}); len(v) > 0 {
+		ref := console.Ref{Kind: console.KindOption, Name: o.Name}
+		if v := values.Static(ref); len(v) > 0 {
 			return v
 		}
-		return values.Native(o.Name)
+		return values.Native(ref)
 	}
 
 	var out line
@@ -393,7 +393,7 @@ func Args(l Line, cmd *console.Command, values Values) []byte {
 		}
 	}
 	if !emitted && firstEmpty != token.TextNone && !optionish {
-		for _, v := range values.Native(nativeArgumentPrefix + firstEmpty) {
+		for _, v := range values.Native(console.Ref{Kind: console.KindArgument, Name: firstEmpty}) {
 			out.item(v.Value, v.describedOr(argValueOpen+firstEmpty+argValueClose))
 		}
 	}

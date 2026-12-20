@@ -56,6 +56,11 @@ const (
 	requestListArgs   = "list_args"
 	requestNamespace  = "namespace"
 	requestMigrate    = "migrate_path"
+	requestRetryAfter = "retry_after_id"
+	liveTabCases      = "live_tabs.cases"
+	liveTabFields     = 3
+	nativeCases       = "native.cases"
+	nativeFields      = 3
 
 	fragmentStaticSyncArgs = "static_sync_args"
 	fragmentStoreValue     = "store_value"
@@ -74,6 +79,9 @@ const (
 	errArgsPrefix     = "args = %q, want prefix %q"
 	errCatalogValues  = "catalog values missing: %q"
 	errForegroundPHP  = "foreground ran php: %v"
+	errLiveTab        = "%s=%q, Tab on %s: ran php = %v (%v), want %v"
+	errRecached       = "php calls %v, want one _complete per distinct command line"
+	errParseNative    = "ParseNative(%q) = %v, %v; want %v, an error: %v"
 	errSpawned        = "spawned %v, want one refresh"
 	errListAndRuntime = "php calls %v, want list then the runtime script"
 	errSourceValues   = "source values missing after refresh: %q"
@@ -201,12 +209,12 @@ func checkGolden(t *testing.T, name, got string) {
 	golden.Check(t, filepath.Join(casefile.Dir, name+golden.Extension), got)
 }
 
-func newHarness(t *testing.T, phpErr error, native bool) *harness {
+func newHarness(t *testing.T, phpErr error, native engine.Native) *harness {
 	t.Helper()
 	return newHarnessWith(t, listFixture, phpErr, native)
 }
 
-func newHarnessWith(t *testing.T, listFile string, phpErr error, native bool) *harness {
+func newHarnessWith(t *testing.T, listFile string, phpErr error, native engine.Native) *harness {
 	t.Helper()
 	fake := &fakePHP{list: readFixture(t, listFile), native: readFixture(t, nativeOutputFixture), runtime: readFixture(t, runtimeOutputFixture), err: phpErr}
 	h := &harness{php: fake, dir: fixtureProject(t), cache: cache.Dir(t.TempDir())}
@@ -239,7 +247,7 @@ func TestColdTabServesStaticDefinitionsWithoutPHP(t *testing.T) {
 	t.Parallel()
 
 	request := requests(t)
-	h := newHarness(t, nil, false)
+	h := newHarness(t, nil, engine.NativeNever)
 	checkGolden(t, staticCommandsGolden, h.complete(t, request(requestCommands)))
 	got := h.complete(t, request(requestSyncArgs))
 	if want := fragment(t, fragmentStaticSyncArgs); !strings.HasPrefix(got, want) {
@@ -260,7 +268,7 @@ func TestRefreshUsesPHPThenServesWithoutIt(t *testing.T) {
 	t.Parallel()
 
 	request := requests(t)
-	h := newHarness(t, nil, false)
+	h := newHarness(t, nil, engine.NativeNever)
 	if err := h.engine.Refresh(h.dir); err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +291,7 @@ func TestRefreshFallsBackToStaticWhenPHPFails(t *testing.T) {
 	t.Parallel()
 
 	phpMissing := errors.New(phpNotFound)
-	h := newHarness(t, phpMissing, false)
+	h := newHarness(t, phpMissing, engine.NativeNever)
 	if err := h.engine.Refresh(h.dir); !errors.Is(err, phpMissing) {
 		t.Fatalf(errRefreshFailure, err)
 	}
@@ -297,7 +305,7 @@ func TestRefreshPrecomputesRuntimeValues(t *testing.T) {
 	t.Parallel()
 
 	request := requests(t)
-	h := newHarness(t, nil, true)
+	h := newHarness(t, nil, engine.NativeAlways)
 	if err := h.engine.Refresh(h.dir); err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +323,7 @@ func TestRefreshPrecomputesRuntimeValues(t *testing.T) {
 func TestMigrationStatusesDescribeMigrations(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, nil, false)
+	h := newHarness(t, nil, engine.NativeNever)
 	if err := h.engine.Refresh(h.dir); err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +333,7 @@ func TestMigrationStatusesDescribeMigrations(t *testing.T) {
 func TestUnreachableDatabaseIsADoctorWarning(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, nil, false)
+	h := newHarness(t, nil, engine.NativeNever)
 	h.php.runtime = readFixture(t, dbDownFixture)
 	if err := h.engine.Refresh(h.dir); err != nil {
 		t.Fatal(err)
@@ -343,7 +351,7 @@ func TestUnreachableDatabaseIsADoctorWarning(t *testing.T) {
 func TestMigrationStatusesExpire(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, nil, false)
+	h := newHarness(t, nil, engine.NativeNever)
 	for _, offset := range []time.Duration{0, time.Minute / 2, 2 * time.Minute} {
 		h.offset = offset
 		if err := h.engine.Refresh(h.dir); err != nil {
@@ -356,7 +364,7 @@ func TestMigrationStatusesExpire(t *testing.T) {
 func TestOutdatedSnapshotIsReplacedWithoutWarning(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, nil, false)
+	h := newHarness(t, nil, engine.NativeNever)
 	if err := h.cache.Ensure(); err != nil {
 		t.Fatal(err)
 	}
@@ -379,7 +387,7 @@ func TestNativeValuesAreCached(t *testing.T) {
 	t.Parallel()
 
 	request := requests(t)
-	h := newHarness(t, nil, true)
+	h := newHarness(t, nil, engine.NativeAlways)
 	if err := h.engine.Refresh(h.dir); err != nil {
 		t.Fatal(err)
 	}
@@ -389,12 +397,50 @@ func TestNativeValuesAreCached(t *testing.T) {
 	if h.php.count() != 3 {
 		t.Errorf(errNativeCalls, h.php.calls)
 	}
+	h.complete(t, request(requestRetryAfter))
+	h.complete(t, request(requestRetryArgs))
+	if h.php.count() != 4 {
+		t.Errorf(errRecached, h.php.calls)
+	}
+}
+
+func TestParseNative(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range casefile.Fixed(t, nativeCases, nativeFields) {
+		got, err := engine.ParseNative(c[0], true)
+		want, _ := engine.ParseNative(c[1], true)
+		if rejected := casefile.Bool(t, c[2]); got != want || (err != nil) != rejected {
+			t.Errorf(errParseNative, c[0], got, err, want, rejected)
+		}
+	}
+}
+
+func TestLiveCompletionRunsWhereOnlyAClosureCanAnswer(t *testing.T) {
+	t.Parallel()
+
+	request := requests(t)
+	for _, c := range casefile.Fixed(t, liveTabCases, liveTabFields) {
+		native, err := engine.ParseNative(c[0], true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := newHarness(t, nil, native)
+		if err := h.engine.Refresh(h.dir); err != nil {
+			t.Fatal(err)
+		}
+		before := h.php.count()
+		h.complete(t, request(c[1]))
+		if got, want := h.php.count() > before, casefile.Bool(t, c[2]); got != want {
+			t.Errorf(errLiveTab, engine.EnvNative, c[0], c[1], got, h.php.calls[before:], want)
+		}
+	}
 }
 
 func TestNativeBridgePassesWordsAsAttachedInputs(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, nil, true)
+	h := newHarness(t, nil, engine.NativeAlways)
 	if err := h.engine.Refresh(h.dir); err != nil {
 		t.Fatal(err)
 	}
@@ -406,7 +452,7 @@ func TestHelpAndListCompleteCommandsAndNamespaces(t *testing.T) {
 	t.Parallel()
 
 	request := requests(t)
-	h := newHarnessWith(t, listBuiltinsFixture, nil, false)
+	h := newHarnessWith(t, listBuiltinsFixture, nil, engine.NativeNever)
 	if err := h.engine.Refresh(h.dir); err != nil {
 		t.Fatal(err)
 	}
@@ -417,7 +463,7 @@ func TestHelpAndListCompleteCommandsAndNamespaces(t *testing.T) {
 func TestRefreshIfIdleSkipsWhileAnotherRefreshRuns(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, nil, false)
+	h := newHarness(t, nil, engine.NativeNever)
 	if err := h.cache.Ensure(); err != nil {
 		t.Fatal(err)
 	}
@@ -440,7 +486,7 @@ func TestRefreshIfIdleSkipsWhileAnotherRefreshRuns(t *testing.T) {
 func TestUnknownCommandOffersItsNamespace(t *testing.T) {
 	t.Parallel()
 
-	h := newHarness(t, nil, false)
+	h := newHarness(t, nil, engine.NativeNever)
 	checkGolden(t, namespaceGolden, h.complete(t, requests(t)(requestNamespace)))
 }
 

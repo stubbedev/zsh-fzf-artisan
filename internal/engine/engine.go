@@ -36,7 +36,7 @@ type Config struct {
 	Cache     cache.Dir
 	Version   string
 	PHP       php.Runner
-	Native    bool
+	Native    Native
 	Now       func() time.Time
 	Spawn     Spawner
 	Warn      func(error)

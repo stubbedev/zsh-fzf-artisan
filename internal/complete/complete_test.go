@@ -22,7 +22,8 @@ const (
 	valuesDir          = "values"
 	listingDir         = "listing"
 	commandsFile       = "commands.json"
-	nativeKind         = "native"
+	sourceStatic       = "static"
+	sourceNative       = "native"
 	scanPriorCases     = "scan_prior_words.cases"
 	valueFlagsCases    = "value_flags.cases"
 	optionUsedCases    = "option_used.cases"
@@ -43,14 +44,15 @@ const (
 
 	descriptionSeparator = string(rune(token.CharTab))
 
-	errScanPrior  = "ScanPriorWords(%q) = %d, %v; want %d, %v"
-	errOptionUsed = "OptionUsed(%q, %q) = %v, want %v"
-	errMissing    = "missing %q in:\n%s"
-	errPathLike   = "PathLike(%q) = %v, want %v"
-	errNoCommand  = "no command %q in %s"
-	errValueKind  = "%s: unknown value kind %q"
-	errDecode     = "decoding %s: %v"
-	errMatching   = "ParseMatching(%q) = %v, want an error"
+	errScanPrior   = "ScanPriorWords(%q) = %d, %v; want %d, %v"
+	errOptionUsed  = "OptionUsed(%q, %q) = %v, want %v"
+	errMissing     = "missing %q in:\n%s"
+	errPathLike    = "PathLike(%q) = %v, want %v"
+	errNoCommand   = "no command %q in %s"
+	errValueKind   = "%s: unknown value kind %q"
+	errValueSource = "%s: unknown value source %q"
+	errDecode      = "decoding %s: %v"
+	errMatching    = "ParseMatching(%q) = %v, want an error"
 )
 
 func TestScanPriorWords(t *testing.T) {
@@ -84,12 +86,12 @@ func TestOptionUsed(t *testing.T) {
 
 type fakeValues struct {
 	static map[console.Ref][]complete.Candidate
-	native map[string][]complete.Candidate
+	native map[console.Ref][]complete.Candidate
 }
 
 func (f fakeValues) Static(ref console.Ref) []complete.Candidate { return f.static[ref] }
 
-func (f fakeValues) Native(key string) []complete.Candidate { return f.native[key] }
+func (f fakeValues) Native(ref console.Ref) []complete.Candidate { return f.native[ref] }
 
 func candidates(fields []string) []complete.Candidate {
 	out := make([]complete.Candidate, len(fields))
@@ -102,19 +104,18 @@ func candidates(fields []string) []complete.Candidate {
 func readValues(tb testing.TB, name string) fakeValues {
 	tb.Helper()
 	path := filepath.Join(valuesDir, name+casesExtension)
-	values := fakeValues{static: map[console.Ref][]complete.Candidate{}, native: map[string][]complete.Candidate{}}
+	values := fakeValues{static: map[console.Ref][]complete.Candidate{}, native: map[console.Ref][]complete.Candidate{}}
+	sources := map[string]map[console.Ref][]complete.Candidate{sourceStatic: values.static, sourceNative: values.native}
 	for _, c := range casefile.Read(tb, path) {
-		kind, key, vals := c[0], c[1], candidates(c[2:])
-		switch kind {
-		case nativeKind:
-			values.native[key] = vals
-		case console.KindArgument.String():
-			values.static[console.Ref{Kind: console.KindArgument, Name: key}] = vals
-		case console.KindOption.String():
-			values.static[console.Ref{Kind: console.KindOption, Name: key}] = vals
-		default:
-			tb.Fatalf(errValueKind, path, kind)
+		source, ok := sources[c[0]]
+		if !ok {
+			tb.Fatalf(errValueSource, path, c[0])
 		}
+		kind, ok := console.ParseKind(c[1])
+		if !ok {
+			tb.Fatalf(errValueKind, path, c[1])
+		}
+		source[console.Ref{Kind: kind, Name: c[2]}] = candidates(c[3:])
 	}
 	return values
 }
