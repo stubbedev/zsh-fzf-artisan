@@ -28,6 +28,9 @@ const (
 
 	exitUsage = 2
 
+	errFlagValue = "%w: %s needs a value"
+	errCurrent   = "%w: %s %q is not a number: %v"
+
 	nativeOne  = "1"
 	nativeTrue = token.TextTrue
 	nativeYes  = "yes"
@@ -52,21 +55,27 @@ func parse(args []string) (invocation, error) {
 	}
 	inv := invocation{command: args[0]}
 	for i := 1; i < len(args); i++ {
-		switch args[i] {
-		case engine.FlagCwd:
-			if i+1 < len(args) {
-				i++
-				inv.cwd = args[i]
-			}
-		case engine.FlagCurrent:
-			if i+1 < len(args) {
-				i++
-				inv.current, _ = strconv.Atoi(args[i])
-			}
-		case engine.FlagWords:
+		flag := args[i]
+		if flag == engine.FlagWords {
 			inv.words = args[i+1:]
 			return inv, nil
 		}
+		if flag != engine.FlagCwd && flag != engine.FlagCurrent {
+			continue
+		}
+		if i+1 == len(args) {
+			return invocation{}, fmt.Errorf(errFlagValue, errUsage, flag)
+		}
+		i++
+		if flag == engine.FlagCwd {
+			inv.cwd = args[i]
+			continue
+		}
+		current, err := strconv.Atoi(args[i])
+		if err != nil {
+			return invocation{}, fmt.Errorf(errCurrent, errUsage, flag, args[i], err)
+		}
+		inv.current = current
 	}
 	return inv, nil
 }
