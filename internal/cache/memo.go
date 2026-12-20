@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io/fs"
+	"maps"
 	"os"
+	"slices"
 	"time"
 )
 
@@ -73,19 +75,12 @@ type Memo struct {
 
 func NewMemo(start time.Time, context []string) *Memo {
 	m := &Memo{settled: start.Add(-racyWindow).UnixNano(), index: map[string]int{}}
-	for _, d := range stampAll(context) {
+	for _, path := range context {
+		d := Dep{path, StampOf(path)}
 		m.unsettledContext = m.unsettledContext || !m.isSettled(d.Stamp)
 		m.context = append(m.context, m.dep(d))
 	}
 	return m
-}
-
-func stampAll(paths []string) []Dep {
-	out := make([]Dep, len(paths))
-	for i, path := range paths {
-		out[i] = Dep{path, StampOf(path)}
-	}
-	return out
 }
 
 func OpenMemo(path string, start time.Time, context []string) (*Memo, error) {
@@ -97,26 +92,25 @@ func OpenMemo(path string, start time.Time, context []string) (*Memo, error) {
 	return m, err
 }
 
-func MemoFresh(path string, context []string) (bool, error) {
-	prev, found, err := readMemo(path)
-	if !found || !prev.complete || !prev.contextIs(stampAll(context)) {
-		return false, err
+func (m *Memo) Fresh(stamp func(path string) Stamp) bool {
+	if !m.prev.complete {
+		return false
 	}
-	checked := make([]bool, len(prev.strings))
-	for _, table := range prev.tables {
+	checked := make([]bool, len(m.prev.strings))
+	for _, table := range m.prev.tables {
 		for _, r := range table {
 			for _, d := range r.deps {
 				if checked[d] {
 					continue
 				}
-				if StampOf(prev.strings[d]) != prev.stamps[d] {
-					return false, nil
+				if stamp(m.prev.strings[d]) != m.prev.stamps[d] {
+					return false
 				}
 				checked[d] = true
 			}
 		}
 	}
-	return true, nil
+	return true
 }
 
 func readMemo(path string) (memoFile, bool, error) {
@@ -210,6 +204,24 @@ func (m *Memo) Add(t MemoTable, key string, deps []Dep, data string) {
 		m.tables = append(m.tables, nil)
 	}
 	m.tables[t] = append(m.tables[t], r)
+}
+
+func (m *Memo) KeepUnvisited(t MemoTable, stamp func(path string) Stamp) {
+	if int(t) >= len(m.prev.tables) {
+		return
+	}
+	visited := map[string]bool{}
+	if int(t) < len(m.tables) {
+		for _, r := range m.tables[t] {
+			visited[m.strs[r.key]] = true
+		}
+	}
+	for _, key := range slices.Sorted(maps.Keys(m.prev.tables[t])) {
+		e := MemoEntry{&m.prev, m.prev.tables[t][key]}
+		if !visited[key] && e.Fresh(stamp) {
+			m.Add(t, key, e.Deps(), e.Data())
+		}
+	}
 }
 
 func (m *Memo) intern(s string) int {

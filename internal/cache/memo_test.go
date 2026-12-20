@@ -21,7 +21,9 @@ const (
 	errLookup        = "Lookup(%s, %q) = %q, %v; want %q"
 	errStale         = "Lookup(%s, %q) is stale before any change"
 	errFreshAfter    = "Lookup(%s, %q) is fresh after %s changed"
-	errMemoFresh     = "MemoFresh = %v, %v; want %v"
+	errMemoFresh     = "Fresh = %v; want %v"
+	errUnvisitedLost = "KeepUnvisited dropped the fresh record %q"
+	errStaleCarried  = "KeepUnvisited carried the stale record %q"
 	errContextKept   = "records survived a changed context file"
 	errCorruptOpened = "byte %d flipped or cut: error %v, records %v; want an error and no records"
 	errUnsettledKept = "a record depending on a file modified during the build was kept"
@@ -116,8 +118,8 @@ func (p memoProject) open(t testing.TB, path string) *cache.Memo {
 
 func (p memoProject) fresh(t testing.TB, path string, want bool) {
 	t.Helper()
-	if got, err := cache.MemoFresh(path, p.context); err != nil || got != want {
-		t.Errorf(errMemoFresh, got, err, want)
+	if got := p.open(t, path).Fresh(cache.StampOf); got != want {
+		t.Errorf(errMemoFresh, got, want)
 	}
 }
 
@@ -218,15 +220,37 @@ func TestCorruptMemoIsReportedAndEmpty(t *testing.T) {
 		if err == nil || found {
 			t.Fatalf(errCorruptOpened, at, err, found)
 		}
-		if _, err := cache.MemoFresh(corrupt, p.context); err == nil {
-			t.Fatalf(errCorruptOpened, at, err, found)
-		}
 	}
 	for i := range data {
 		broken := append([]byte(nil), data...)
 		broken[i] ^= 0xff
 		check(i, broken)
 		check(i, data[:i])
+	}
+}
+
+func TestKeepUnvisitedCarriesOnlyFreshRecords(t *testing.T) {
+	t.Parallel()
+
+	p := newMemoProject(t)
+	path := p.save(t, p.build(t))
+	visited, stale := p.records[0], p.records[len(p.records)-1]
+	writeAt(t, p.path(stale.dep), p.start.Add(-time.Hour), fileContent+moreContent)
+	m := p.open(t, path)
+	e, _ := m.Lookup(visited.table, visited.key)
+	m.Add(visited.table, visited.key, e.Deps(), e.Data())
+	for _, r := range p.records {
+		m.KeepUnvisited(r.table, cache.StampOf)
+	}
+	opened := p.open(t, p.save(t, m))
+	for _, r := range p.records {
+		_, ok := opened.Lookup(r.table, r.key)
+		switch {
+		case r.key == stale.key && ok:
+			t.Errorf(errStaleCarried, r.key)
+		case r.key != stale.key && !ok:
+			t.Errorf(errUnvisitedLost, r.key)
+		}
 	}
 }
 

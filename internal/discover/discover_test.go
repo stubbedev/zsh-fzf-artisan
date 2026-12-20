@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/discover"
@@ -38,10 +39,7 @@ func discoverFixture(t *testing.T, rel string) (string, discover.Result) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := autoload.Load(p.Dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := autoload.New(p.Dir, &cache.Memo{})
 	packages, err := a.Packages()
 	if err != nil {
 		t.Fatal(err)

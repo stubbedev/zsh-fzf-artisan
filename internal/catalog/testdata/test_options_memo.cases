@@ -1,0 +1,2 @@
+# runner file rewritten in place keeping its size, inode and mtime  same-size replacement
+vendor/pestphp/pest/src/Plugins/Help.php  runner_edits/PestHelp.same-size.php

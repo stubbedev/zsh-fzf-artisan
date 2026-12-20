@@ -2,6 +2,8 @@ package engine_test
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -44,13 +46,16 @@ const (
 	benchNothing    = "nothing"
 	benchCommand    = "command"
 
-	errUnknownOp   = "unknown operation %q"
-	errDiverged    = "after %v: incremental snapshot differs from a full rebuild\nincremental %q\nfull        %q"
-	errMemoUnused  = "after rewriting %s in place: incremental snapshot changed, want the memoized facts\nbefore %q\nafter  %q"
-	errFullBlind   = "after rewriting %s in place: a full rebuild saw no change, the case proves nothing"
-	errNoBenchFile = "no PHP file under %s to touch"
+	errUnknownOp     = "unknown operation %q"
+	errDiverged      = "after %v: incremental snapshot differs from a full rebuild\nincremental %q\nfull        %q"
+	errTabDiverged   = "after %v: first Tab over memos differs from a first Tab without them\nmemos   %q\nwithout %q"
+	errTabMemoUnused = "after rewriting %s in place: first Tab over memos changed, want the memoized facts\nbefore %q\nafter  %q"
+	errMemoUnused    = "after rewriting %s in place: incremental snapshot changed, want the memoized facts\nbefore %q\nafter  %q"
+	errFullBlind     = "after rewriting %s in place: a full rebuild saw no change, the case proves nothing"
+	errNoBenchFile   = "no PHP file under %s to touch"
 
 	errCorruptUnreported = "Refresh over corrupt memos = %v, want an error wrapping cache.ErrCorrupt"
+	errCorruptReports    = "corrupt memos reported %d times in %v, want %d"
 	errCorruptKept       = "the memos stayed corrupt after a refresh: %v"
 )
 
@@ -83,6 +88,22 @@ func refreshStatic(tb testing.TB, e *engine.Engine, app string) {
 func refreshed(tb testing.TB, e *engine.Engine, dir cache.Dir, app string) snapshot.Snapshot {
 	tb.Helper()
 	refreshStatic(tb, e, app)
+	return stored(tb, dir, app)
+}
+
+func firstTab(t *testing.T, e *engine.Engine, dir cache.Dir, app string) snapshot.Snapshot {
+	t.Helper()
+	if err := os.Remove(dir.Project(app, testVersion).Path(cache.SuffixSnapshot)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	if err := e.Complete(app, requests(t)(requestCommands), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	return stored(t, dir, app)
+}
+
+func stored(tb testing.TB, dir cache.Dir, app string) snapshot.Snapshot {
+	tb.Helper()
 	data, err := os.ReadFile(dir.Project(app, testVersion).Path(cache.SuffixSnapshot))
 	if err != nil {
 		tb.Fatal(err)
@@ -217,6 +238,8 @@ type fixtureRun struct {
 	clock *clock
 	dir   cache.Dir
 	e     *engine.Engine
+	tabs  cache.Dir
+	tab   *engine.Engine
 }
 
 func newFixtureRun(t *testing.T) *fixtureRun {
@@ -228,7 +251,10 @@ func newFixtureRun(t *testing.T) *fixtureRun {
 		dir:   cache.Dir(t.TempDir()),
 	}
 	r.e = staticEngine(t, r.dir, r.clock.Now)
+	r.tabs = cache.Dir(t.TempDir())
+	r.tab = staticEngine(t, r.tabs, r.clock.Now)
 	r.refreshed(t)
+	r.firstTab(t)
 	return r
 }
 
@@ -256,11 +282,22 @@ func (r *fixtureRun) full(t *testing.T) snapshot.Snapshot {
 	return refreshed(t, staticEngine(t, dir, r.clock.Now), dir, r.app)
 }
 
+func (r *fixtureRun) firstTab(t *testing.T) snapshot.Snapshot {
+	t.Helper()
+	return firstTab(t, r.tab, r.tabs, r.app)
+}
+
+func (r *fixtureRun) fullFirstTab(t *testing.T) snapshot.Snapshot {
+	t.Helper()
+	dir := cache.Dir(t.TempDir())
+	return firstTab(t, staticEngine(t, dir, r.clock.Now), dir, r.app)
+}
+
 func TestIncrementalRefreshMatchesFullRebuild(t *testing.T) {
 	t.Parallel()
 
 	r := newFixtureRun(t)
-	var last snapshot.Snapshot
+	var last, lastTab snapshot.Snapshot
 	for _, op := range casefile.Read(t, incrementalCases) {
 		mutate(t, r.app, op, r.step())
 		got, want := r.refreshed(t), r.full(t)
@@ -268,12 +305,20 @@ func TestIncrementalRefreshMatchesFullRebuild(t *testing.T) {
 			t.Fatalf(errDiverged, op, sections(got), sections(want))
 		}
 		last = got
+		gotTab, wantTab := r.firstTab(t), r.fullFirstTab(t)
+		if !reflect.DeepEqual(gotTab, wantTab) {
+			t.Fatalf(errTabDiverged, op, sections(gotTab), sections(wantTab))
+		}
+		lastTab = gotTab
 	}
 	for _, hit := range casefile.Fixed(t, memoHitCases, memoHitFields) {
 		rewriteInPlace(t, filepath.Join(r.app, filepath.FromSlash(hit[0])), readFixture(t, filepath.Join(incrementalEdits, hit[1])))
 		r.touch(t, hit[2])
 		if got := r.refreshed(t); !reflect.DeepEqual(got, last) {
 			t.Errorf(errMemoUnused, hit[0], sections(last), sections(got))
+		}
+		if got := r.firstTab(t); !reflect.DeepEqual(got, lastTab) {
+			t.Errorf(errTabMemoUnused, hit[0], sections(lastTab), sections(got))
 		}
 		if reflect.DeepEqual(r.full(t), last) {
 			t.Errorf(errFullBlind, hit[0])
@@ -285,17 +330,17 @@ func TestCorruptMemoIsReportedAndRebuilt(t *testing.T) {
 	t.Parallel()
 
 	r := newFixtureRun(t)
-	memos := []string{cache.SuffixCatalogMemo, cache.SuffixCommandsMemo, cache.SuffixValuesMemo}
-	for _, suffix := range memos {
-		if err := os.WriteFile(r.dir.Project(r.app, testVersion).Path(suffix), []byte(suffix), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	memos := []string{cache.SuffixCatalogMemo, cache.SuffixCommandsMemo, cache.SuffixValuesMemo, cache.SuffixAutoloadMemo}
+	r.corrupt(t, memos)
 	for _, rel := range casefile.Strings(t, memoTouchCases) {
 		r.touch(t, rel)
 	}
-	if err := r.e.Refresh(r.app); !errors.Is(err, cache.ErrCorrupt) {
+	err := r.e.Refresh(r.app)
+	if !errors.Is(err, cache.ErrCorrupt) {
 		t.Fatalf(errCorruptUnreported, err)
+	}
+	if n := strings.Count(err.Error(), cache.ErrCorrupt.Error()); n != len(memos) {
+		t.Errorf(errCorruptReports, n, err, len(memos))
 	}
 	if got, want := refreshed(t, r.e, r.dir, r.app), r.full(t); !reflect.DeepEqual(got, want) {
 		t.Fatalf(errDiverged, memos, sections(got), sections(want))
@@ -305,6 +350,26 @@ func TestCorruptMemoIsReportedAndRebuilt(t *testing.T) {
 	}
 	if err := r.e.Refresh(r.app); errors.Is(err, cache.ErrCorrupt) {
 		t.Fatalf(errCorruptKept, err)
+	}
+}
+
+func TestCorruptValuesMemoIsReportedOnce(t *testing.T) {
+	t.Parallel()
+
+	r := newFixtureRun(t)
+	r.corrupt(t, []string{cache.SuffixValuesMemo})
+	err := r.e.Refresh(r.app)
+	if n := strings.Count(fmt.Sprint(err), cache.ErrCorrupt.Error()); n != 1 {
+		t.Errorf(errCorruptReports, n, err, 1)
+	}
+}
+
+func (r *fixtureRun) corrupt(t *testing.T, memos []string) {
+	t.Helper()
+	for _, suffix := range memos {
+		if err := os.WriteFile(r.dir.Project(r.app, testVersion).Path(suffix), []byte(suffix), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

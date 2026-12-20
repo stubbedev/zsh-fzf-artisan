@@ -1,6 +1,7 @@
 package catalog
 
 import (
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
@@ -75,10 +77,64 @@ func (r *runnerOptions) add(name string) (*console.Option, bool) {
 	return o, true
 }
 
+type runnerSources struct {
+	arguments string
+	help      string
+	pestHelp  string
+	pest      []string
+}
+
+func locateRunners(in Inputs) runnerSources {
+	return runnerSources{
+		arguments: in.Locator.Locate(phpunitArguments),
+		help:      in.Locator.Locate(phpunitHelp),
+		pestHelp:  in.Locator.Locate(pestHelp),
+		pest:      pestSourceFiles(in.Packages),
+	}
+}
+
+func (s runnerSources) paths() []string {
+	return append([]string{s.arguments, s.help, s.pestHelp}, s.pest...)
+}
+
 func (b *builder) testOptions(in Inputs) []complete.Candidate {
+	src := locateRunners(in)
+	paths := src.paths()
+	var enc cache.Encoder
+	enc.Strings(paths)
+	key := string(enc.Bytes())
+	stamps := cache.Stamps{}
+	if e, ok := b.memo.Lookup(memoTestOptions, key); ok && e.Fresh(stamps.Of) {
+		dec := cache.NewDecoder(e.Data())
+		out := decodeCandidates(dec)
+		err := dec.End()
+		if err == nil {
+			b.memo.Add(memoTestOptions, key, e.Deps(), e.Data())
+			return out
+		}
+		b.note(fmt.Errorf(errFact, phpunitArguments, err))
+	}
+	failures := len(b.errs)
+	out := b.scanTestOptions(src)
+	if len(b.errs) > failures {
+		return out
+	}
+	deps := make([]cache.Dep, 0, len(paths))
+	for _, path := range paths {
+		if path != token.TextNone {
+			deps = append(deps, cache.Dep{Path: path, Stamp: stamps.Of(path)})
+		}
+	}
+	enc.Reset()
+	encodeCandidates(&enc, out)
+	b.memo.Add(memoTestOptions, key, deps, string(enc.Bytes()))
+	return out
+}
+
+func (b *builder) scanTestOptions(src runnerSources) []complete.Candidate {
 	r := &runnerOptions{byName: map[string]*console.Option{}}
-	b.phpunitOptions(in.Locator, r)
-	b.pestOptions(in, r)
+	b.phpunitOptions(src, r)
+	b.pestOptions(src, r)
 	options := testOptionsFallback
 	if len(r.order) > 0 {
 		options = make([]console.Option, len(r.order))
@@ -93,12 +149,11 @@ func (b *builder) testOptions(in Inputs) []complete.Candidate {
 	return out
 }
 
-func (b *builder) phpunitOptions(locator phpsrc.Locator, r *runnerOptions) {
-	path := locator.Locate(phpunitArguments)
-	if path == token.TextNone {
+func (b *builder) phpunitOptions(src runnerSources, r *runnerOptions) {
+	if src.arguments == token.TextNone {
 		return
 	}
-	b.parse(path, func(f *phpsrc.File) {
+	b.parse(src.arguments, func(f *phpsrc.File) {
 		c, ok := f.Find(phpunitArguments)
 		if !ok {
 			return
@@ -118,7 +173,7 @@ func (b *builder) phpunitOptions(locator phpsrc.Locator, r *runnerOptions) {
 	if len(r.order) == 0 {
 		return
 	}
-	b.help(locator.Locate(phpunitHelp), func(long string, shortcuts []string, description string) {
+	b.help(src.help, func(long string, shortcuts []string, description string) {
 		o, ok := r.byName[long]
 		if !ok {
 			return
@@ -134,13 +189,12 @@ func (b *builder) phpunitOptions(locator phpsrc.Locator, r *runnerOptions) {
 	})
 }
 
-func (b *builder) pestOptions(in Inputs, r *runnerOptions) {
-	path := in.Locator.Locate(pestHelp)
-	if path == token.TextNone {
+func (b *builder) pestOptions(src runnerSources, r *runnerOptions) {
+	if src.pestHelp == token.TextNone {
 		return
 	}
 	added := map[string]*console.Option{}
-	b.help(path, func(long string, _ []string, description string) {
+	b.help(src.pestHelp, func(long string, _ []string, description string) {
 		o, isNew := r.add(long)
 		if isNew {
 			added[long] = o
@@ -152,7 +206,7 @@ func (b *builder) pestOptions(in Inputs, r *runnerOptions) {
 	if len(added) == 0 {
 		return
 	}
-	for name, mode := range b.inputOptionModes(pestSourceFiles(in.Packages)) {
+	for name, mode := range b.inputOptionModes(src.pest) {
 		if o, ok := added[name]; ok {
 			mode.apply(o)
 		}

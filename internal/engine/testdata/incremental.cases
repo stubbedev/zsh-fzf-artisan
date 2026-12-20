@@ -6,6 +6,9 @@ rename  tests/Unit/NewTest.php                tests/Feature/MovedTest.php
 edit    app/Models/BaseModel.php              BaseModel.php
 edit    app/Console/Commands/BaseCommand.php  BaseCommand.php
 edit    app/Support/Modes.php                 Modes.php
+edit    vendor/composer/autoload_classmap.php autoload_classmap.php
+edit    vendor/composer/autoload_classmap.php autoload_classmap.restored.php
+add     app/Console/Commands/ShadowBase.php   ShadowBase.php
 add     app/Console/Commands/NewCommand.php   NewCommand.php
 delete  app/Console/Commands/SyncCommand.php
 edit    config/queue.php                      queue.php

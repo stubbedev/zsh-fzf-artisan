@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
@@ -53,10 +54,7 @@ func caseDir(t *testing.T, name string) string {
 
 func extractCase(t *testing.T, dir string) []byte {
 	t.Helper()
-	a, err := autoload.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := autoload.New(dir, &cache.Memo{})
 	lib := phpsrc.NewLibrary(a)
 	defer lib.Close()
 	var sources []extract.Source
@@ -66,7 +64,11 @@ func extractCase(t *testing.T, dir string) []byte {
 	project.WalkPHP(filepath.Join(dir, commandsDir), func(path string) {
 		sources = append(sources, extract.Source{Path: path})
 	})
-	return extract.Extract(lib, sources).AppendEncoded(nil, testCommand)
+	out := extract.Extract(lib, sources).AppendEncoded(nil, testCommand)
+	if err := a.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 func fileExists(path string) bool {
@@ -82,13 +84,13 @@ func TestDependenciesIncludeResolvedClasses(t *testing.T) {
 			t.Parallel()
 
 			dir := caseDir(t, c[0])
-			a, err := autoload.Load(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
+			a := autoload.New(dir, &cache.Memo{})
 			lib := phpsrc.NewLibrary(a)
 			defer lib.Close()
 			extract.Extract(lib, []extract.Source{{Path: filepath.Join(dir, c[1])}})
+			if err := a.Err(); err != nil {
+				t.Fatal(err)
+			}
 			want := filepath.Join(dir, c[2])
 			if !slices.Contains(lib.Deps(), want) {
 				t.Errorf(errDeps, lib.Deps(), want)

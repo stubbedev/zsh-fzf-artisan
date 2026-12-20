@@ -39,6 +39,7 @@ const (
 	memoConfig
 	memoProviders
 	memoFormats
+	memoTestOptions
 )
 
 var ignoredEnvs = []string{envExample, envBackup, envBak, envDist}

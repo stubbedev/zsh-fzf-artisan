@@ -25,6 +25,7 @@ const (
 	SuffixCatalogMemo  = ".catalog-memo"
 	SuffixCommandsMemo = ".commands-memo"
 	SuffixValuesMemo   = ".values-memo"
+	SuffixAutoloadMemo = ".autoload-memo"
 	suffixNative       = ".native"
 	SuffixRefresh      = ".refresh"
 	SuffixLock         = ".lock"

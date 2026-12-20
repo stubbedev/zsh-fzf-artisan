@@ -14,6 +14,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/discover"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/freshness"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/snapshot"
@@ -25,13 +26,15 @@ const (
 )
 
 type session struct {
-	e        *Engine
-	project  project.Project
-	cache    cache.Project
-	snap     snapshot.Snapshot
-	release  func() error
-	ws       *workspace
-	warnings []error
+	e         *Engine
+	project   project.Project
+	cache     cache.Project
+	snap      snapshot.Snapshot
+	release   func() error
+	autoloads []string
+	ws        *workspace
+	aborted   bool
+	warnings  []error
 }
 
 type workspace struct {
@@ -41,29 +44,37 @@ type workspace struct {
 }
 
 func (e *Engine) open(cwd string) (*session, error) {
+	s, err := e.session(cwd)
+	if err != nil {
+		return nil, err
+	}
+	return s, s.load()
+}
+
+func (e *Engine) session(cwd string) (*session, error) {
 	p, err := project.Find(cwd)
 	if err != nil {
 		return nil, err
 	}
-	s := &session{e: e, project: p, cache: e.cfg.Cache.Project(p.Dir, e.cfg.Version)}
-	data, release, err := mapFile(s.cache.Path(cache.SuffixSnapshot))
-	s.release = release
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return nil, fmt.Errorf(errLoad, s.cache.Path(cache.SuffixSnapshot), err)
-	default:
-		s.snap = s.decode(data)
-	}
-	return s, nil
+	return &session{e: e, project: p, cache: e.cfg.Cache.Project(p.Dir, e.cfg.Version), release: noRelease}, nil
 }
 
-func (s *session) decode(data []byte) snapshot.Snapshot {
+func (s *session) load() error {
+	path := s.cache.Path(cache.SuffixSnapshot)
+	data, release, err := mapFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf(errLoad, path, err)
+	}
+	s.release = release
 	snap, err := snapshot.Decode(data)
 	if err != nil && !errors.Is(err, snapshot.ErrOutdated) {
-		s.warn(fmt.Errorf(errLoad, s.cache.Path(cache.SuffixSnapshot), err))
+		s.warn(fmt.Errorf(errLoad, path, err))
 	}
-	return snap
+	s.snap = snap
+	return nil
 }
 
 func (s *session) warn(err error) {
@@ -85,18 +96,26 @@ func (s *session) closeWarnings() error {
 
 func (s *session) close() {
 	if s.ws != nil {
+		if !s.aborted {
+			s.warn(s.ws.autoload.Err())
+		}
+		if data, changed := s.ws.autoload.Encode(); changed {
+			s.warn(s.write(cache.SuffixAutoloadMemo, data))
+		}
 		s.warn(s.ws.lib.Close())
 	}
 	s.warn(s.release())
 	s.snap = snapshot.Snapshot{}
 }
 
-func (s *session) save() error {
+func (s *session) write(suffix string, data []byte) error {
 	if err := s.e.cfg.Cache.Ensure(); err != nil {
 		return err
 	}
-	return cache.WriteAtomic(s.cache.Path(cache.SuffixSnapshot), s.snap.Encode())
+	return cache.WriteAtomic(s.cache.Path(suffix), data)
 }
+
+func (s *session) save() error { return s.write(cache.SuffixSnapshot, s.snap.Encode()) }
 
 func (s *session) saveIfAbsent() error {
 	if _, err := os.Stat(s.cache.Path(cache.SuffixSnapshot)); !errors.Is(err, fs.ErrNotExist) {
@@ -105,14 +124,26 @@ func (s *session) saveIfAbsent() error {
 	return s.save()
 }
 
+func (s *session) autoloadSources() []string {
+	if s.autoloads == nil {
+		autoloads, err := freshness.AutoloadSources(s.project, s.e.cfg.LookupEnv)
+		s.warn(err)
+		s.autoloads = autoloads
+	}
+	return s.autoloads
+}
+
+func (s *session) openMemo(suffix string, start time.Time) *cache.Memo {
+	memo, err := cache.OpenMemo(s.cache.Path(suffix), start, s.autoloadSources())
+	s.warn(err)
+	return memo
+}
+
 func (s *session) workspace() (*workspace, error) {
 	if s.ws != nil {
 		return s.ws, nil
 	}
-	a, err := autoload.Load(s.project.Dir)
-	if err != nil {
-		return nil, err
-	}
+	a := autoload.New(s.project.Dir, s.openMemo(cache.SuffixAutoloadMemo, s.e.cfg.Now()))
 	packages, err := a.Packages()
 	if err != nil {
 		return nil, err
@@ -121,25 +152,36 @@ func (s *session) workspace() (*workspace, error) {
 	return s.ws, nil
 }
 
-func (s *session) discover() (discover.Result, error) {
+func (s *session) abortOnAutoload() error {
+	err := s.ws.autoload.Err()
+	s.aborted = s.aborted || err != nil
+	return err
+}
+
+func (s *session) discover(start time.Time) (discover.Result, error) {
 	ws, err := s.workspace()
 	if err != nil {
 		return discover.Result{}, err
 	}
-	result, err := discover.Discover(discover.Inputs{Project: s.project, Packages: ws.packages, Library: ws.lib})
+	memo := s.openMemo(cache.SuffixCommandsMemo, start)
+	result, err := discover.Discover(discover.Inputs{Project: s.project, Packages: ws.packages, Library: ws.lib, Memo: memo})
 	s.warn(err)
-	return result, nil
+	if err := s.abortOnAutoload(); err != nil {
+		return discover.Result{}, err
+	}
+	if err := s.write(cache.SuffixCommandsMemo, memo.Encode()); err != nil {
+		return discover.Result{}, err
+	}
+	return result, s.write(cache.SuffixSources, extract.EncodeSources(result.Sources))
 }
 
 func (s *session) staticDefs() error {
-	result, err := s.discover()
+	now := s.e.cfg.Now()
+	result, err := s.discover(now)
 	if err != nil {
 		return err
 	}
-	if err := s.saveSources(result.Sources); err != nil {
-		return err
-	}
-	s.setDefs(result.Commands, snapshot.OriginProvisional, s.e.cfg.Now())
+	s.setDefs(result.Commands, snapshot.OriginProvisional, now)
 	return nil
 }
 
@@ -182,25 +224,16 @@ func (s *session) commandValues(command string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return extract.Extract(ws.lib, sources[command]).AppendEncoded(nil, command), nil
-}
-
-func (s *session) saveSources(sources map[string][]extract.Source) error {
-	if err := s.e.cfg.Cache.Ensure(); err != nil {
-		return err
-	}
-	return cache.WriteAtomic(s.cache.Path(cache.SuffixSources), extract.EncodeSources(sources))
+	values := extract.Extract(ws.lib, sources[command]).AppendEncoded(nil, command)
+	return values, s.abortOnAutoload()
 }
 
 func (s *session) loadSources() (map[string][]extract.Source, error) {
 	path := s.cache.Path(cache.SuffixSources)
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		result, err := s.discover()
-		if err != nil {
-			return nil, err
-		}
-		return result.Sources, s.saveSources(result.Sources)
+		result, err := s.discover(s.e.cfg.Now())
+		return result.Sources, err
 	}
 	if err != nil {
 		return nil, fmt.Errorf(errSources, path, err)

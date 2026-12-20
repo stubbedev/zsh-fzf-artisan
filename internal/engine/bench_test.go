@@ -45,17 +45,43 @@ func BenchmarkRefreshCold(b *testing.B) {
 	}
 }
 
+func BenchmarkCompleteCold(b *testing.B) {
+	app, external := benchApp(b)
+	request := requests(b)
+	for _, c := range casefile.Fixed(b, benchCases, 3) {
+		req := request(c[benchColumn(external)])
+		b.Run(c[0], func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				e := benchEngine(b, cache.Dir(b.TempDir()))
+				if err := e.Complete(app, req, io.Discard); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkFirstTabThenRefresh(b *testing.B) {
+	app, external := benchApp(b)
+	req := requests(b)(casefile.Fixed(b, benchCases, 3)[0][benchColumn(external)])
+	b.ReportAllocs()
+	for b.Loop() {
+		e := benchEngine(b, cache.Dir(b.TempDir()))
+		if err := e.Complete(app, req, io.Discard); err != nil {
+			b.Fatal(err)
+		}
+		refresh(b, e, app)
+	}
+}
+
 func BenchmarkCompleteWarm(b *testing.B) {
 	app, external := benchApp(b)
 	e := benchEngine(b, cache.Dir(b.TempDir()))
 	refresh(b, e, app)
 	request := requests(b)
-	column := 0
-	if external {
-		column = 1
-	}
 	for _, c := range casefile.Fixed(b, benchCases, 3) {
-		req := request(c[1+column])
+		req := request(c[benchColumn(external)])
 		b.Run(c[0], func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
@@ -73,6 +99,13 @@ func benchApp(b *testing.B) (string, bool) {
 		return dir, true
 	}
 	return fixtureProject(b), false
+}
+
+func benchColumn(external bool) int {
+	if external {
+		return 2
+	}
+	return 1
 }
 
 func refresh(b *testing.B, e *engine.Engine, app string) {

@@ -38,10 +38,7 @@ func inputs(t *testing.T) catalog.Inputs {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := autoload.Load(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := autoload.New(dir, &cache.Memo{})
 	packages, err := a.Packages()
 	if err != nil {
 		t.Fatal(err)

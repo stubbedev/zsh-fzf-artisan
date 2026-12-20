@@ -8,12 +8,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/stubbedev/phpkit/composer"
 	"github.com/stubbedev/phpkit/hostfs"
 	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/token"
 
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
@@ -29,57 +31,165 @@ const (
 
 	errLoad      = "loading composer autoload for %s: %w"
 	errInstalled = "reading %s: %w"
+	errPackages  = "decoding the memoized packages of %s: %w"
 )
+
+const (
+	memoVendor cache.MemoTable = iota
+	memoPackages
+	memoLocations
+)
+
+var present = cache.Stamp{Size: 1}
 
 type Autoload struct {
 	projectDir string
+	mu         sync.Mutex
+	memo       *cache.Memo
+	located    map[string]location
+	changed    bool
+	loaded     bool
 	composer   *composer.Autoload
+	err        error
 }
 
-func Load(projectDir string) (*Autoload, error) {
-	a, err := composer.Load(composer.Host{FS: hostfs.OS(), LookupEnv: os.LookupEnv}, projectDir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return &Autoload{projectDir: projectDir}, nil
+func New(projectDir string, memo *cache.Memo) *Autoload {
+	return &Autoload{projectDir: projectDir, memo: memo, located: map[string]location{}}
+}
+
+func (a *Autoload) load() (*composer.Autoload, error) {
+	if a.loaded {
+		return a.composer, a.err
 	}
-	if err != nil {
-		return nil, fmt.Errorf(errLoad, projectDir, err)
+	a.loaded = true
+	c, err := composer.Load(composer.Host{FS: hostfs.OS(), LookupEnv: os.LookupEnv}, a.projectDir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		a.err = fmt.Errorf(errLoad, a.projectDir, err)
+	default:
+		a.composer = c
 	}
-	return &Autoload{projectDir: projectDir, composer: a}, nil
+	return a.composer, a.err
+}
+
+func (a *Autoload) Err() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.err
+}
+
+type location struct {
+	path     string
+	examined []string
 }
 
 func (a *Autoload) Locate(fqn string) string {
-	fqn = lexer.TrimLeadingSeparator(fqn)
-	if a.composer == nil {
-		rel, ok := strings.CutPrefix(fqn, appNamespace)
-		if !ok {
-			return token.TextNone
-		}
-		return filepath.Join(a.projectDir, project.AppDir, filepath.FromSlash(strings.ReplaceAll(rel, token.TextNamespaceSeparator, token.TextPathSeparator))+token.TextSourceExtension)
-	}
-	first := token.TextNone
-	for candidate := range a.composer.Candidates(fqn) {
-		if first == token.TextNone {
-			first = candidate
-		}
-		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
-			return candidate
-		}
-	}
-	return first
+	path, _ := a.Resolve(fqn)
+	return path
 }
 
-func (a *Autoload) VendorDir() string {
-	if a.composer == nil {
-		return filepath.Join(a.projectDir, project.VendorDir)
+func (a *Autoload) Resolve(fqn string) (string, []string) {
+	fqn = lexer.TrimLeadingSeparator(fqn)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if l, ok := a.located[fqn]; ok {
+		return l.path, l.examined
 	}
-	return a.composer.VendorDir()
+	path, deps, err := a.lookup(fqn)
+	if err != nil {
+		return token.TextNone, nil
+	}
+	l := location{path: path, examined: make([]string, len(deps))}
+	for i, d := range deps {
+		l.examined[i] = d.Path
+	}
+	a.located[fqn] = l
+	return l.path, l.examined
+}
+
+func (a *Autoload) lookup(fqn string) (string, []cache.Dep, error) {
+	if e, ok := a.memo.Lookup(memoLocations, fqn); ok && e.Fresh(presence) {
+		a.memo.Add(memoLocations, fqn, e.Deps(), e.Data())
+		return e.Data(), e.Deps(), nil
+	}
+	path, examined, err := a.locate(fqn)
+	if err != nil {
+		return token.TextNone, nil, err
+	}
+	a.remember(memoLocations, fqn, examined, path)
+	return path, examined, nil
+}
+
+func (a *Autoload) locate(fqn string) (string, []cache.Dep, error) {
+	c, err := a.load()
+	if err != nil {
+		return token.TextNone, nil, err
+	}
+	if c == nil {
+		rel, ok := strings.CutPrefix(fqn, appNamespace)
+		if !ok {
+			return token.TextNone, nil, nil
+		}
+		return filepath.Join(a.projectDir, project.AppDir, filepath.FromSlash(strings.ReplaceAll(rel, token.TextNamespaceSeparator, token.TextPathSeparator))+token.TextSourceExtension), nil, nil
+	}
+	var examined []cache.Dep
+	for candidate := range c.Candidates(fqn) {
+		stamp := presence(candidate)
+		examined = append(examined, cache.Dep{Path: candidate, Stamp: stamp})
+		if stamp == present {
+			return candidate, examined, nil
+		}
+	}
+	if len(examined) == 0 {
+		return token.TextNone, nil, nil
+	}
+	return examined[0].Path, examined, nil
+}
+
+func presence(path string) cache.Stamp {
+	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+		return present
+	}
+	return cache.Stamp{}
+}
+
+func (a *Autoload) remember(t cache.MemoTable, key string, deps []cache.Dep, data string) {
+	a.memo.Add(t, key, deps, data)
+	a.changed = true
+}
+
+func (a *Autoload) Encode() ([]byte, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if !a.changed || a.err != nil {
+		return nil, false
+	}
+	a.memo.KeepUnvisited(memoLocations, presence)
+	return a.memo.Encode(), true
+}
+
+func (a *Autoload) vendorDir() (string, error) {
+	if e, ok := a.memo.Lookup(memoVendor, a.projectDir); ok {
+		a.memo.Add(memoVendor, a.projectDir, nil, e.Data())
+		return e.Data(), nil
+	}
+	c, err := a.load()
+	if err != nil {
+		return token.TextNone, err
+	}
+	dir := filepath.Join(a.projectDir, project.VendorDir)
+	if c != nil {
+		dir = c.VendorDir()
+	}
+	a.remember(memoVendor, a.projectDir, nil, dir)
+	return dir, nil
 }
 
 type Package struct {
 	Name      string
 	Dir       string
 	Providers []string
-	Requires  map[string]string
 }
 
 type installedFile struct {
@@ -87,9 +197,8 @@ type installedFile struct {
 }
 
 type installedPackage struct {
-	Name        string            `json:"name"`
-	InstallPath string            `json:"install-path"`
-	Require     map[string]string `json:"require"`
+	Name        string `json:"name"`
+	InstallPath string `json:"install-path"`
 	Extra       struct {
 		Laravel struct {
 			Providers []string `json:"providers"`
@@ -97,12 +206,33 @@ type installedPackage struct {
 	} `json:"extra"`
 }
 
-func (a *Autoload) InstalledPath() string {
-	return InstalledPath(a.VendorDir())
+func (a *Autoload) Packages() ([]Package, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	vendor, err := a.vendorDir()
+	if err != nil {
+		return nil, err
+	}
+	path := InstalledPath(vendor)
+	stamp := cache.StampOf(path)
+	var stale error
+	if e, ok := a.memo.Lookup(memoPackages, path); ok && e.Fresh(func(string) cache.Stamp { return stamp }) {
+		packages, err := decodePackages(e.Data())
+		if err == nil {
+			a.memo.Add(memoPackages, path, e.Deps(), e.Data())
+			return packages, nil
+		}
+		stale = fmt.Errorf(errPackages, path, err)
+	}
+	packages, err := readPackages(vendor, path)
+	if err != nil {
+		return nil, errors.Join(stale, err)
+	}
+	a.remember(memoPackages, path, []cache.Dep{{Path: path, Stamp: stamp}}, encodePackages(packages))
+	return packages, stale
 }
 
-func (a *Autoload) Packages() ([]Package, error) {
-	path := a.InstalledPath()
+func readPackages(vendor, path string) ([]Package, error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -118,16 +248,36 @@ func (a *Autoload) Packages() ([]Package, error) {
 		}
 		file.Packages = legacy
 	}
-	base := filepath.Join(a.VendorDir(), composerDir)
+	base := filepath.Join(vendor, composerDir)
 	out := make([]Package, 0, len(file.Packages))
 	for _, p := range file.Packages {
-		dir := filepath.Join(a.VendorDir(), filepath.FromSlash(p.Name))
+		dir := filepath.Join(vendor, filepath.FromSlash(p.Name))
 		if p.InstallPath != token.TextNone {
 			dir = filepath.Clean(filepath.Join(base, filepath.FromSlash(p.InstallPath)))
 		}
-		out = append(out, Package{Name: p.Name, Dir: dir, Providers: p.Extra.Laravel.Providers, Requires: p.Require})
+		out = append(out, Package{Name: p.Name, Dir: dir, Providers: p.Extra.Laravel.Providers})
 	}
 	return out, nil
+}
+
+func encodePackages(packages []Package) string {
+	var enc cache.Encoder
+	enc.Int(len(packages))
+	for _, p := range packages {
+		enc.String(p.Name)
+		enc.String(p.Dir)
+		enc.Strings(p.Providers)
+	}
+	return string(enc.Bytes())
+}
+
+func decodePackages(data string) ([]Package, error) {
+	dec := cache.NewDecoder(data)
+	out := make([]Package, dec.Len())
+	for i := range out {
+		out[i] = Package{Name: dec.String(), Dir: dec.String(), Providers: dec.Strings()}
+	}
+	return out, dec.End()
 }
 
 func InstalledPath(vendorDir string) string {

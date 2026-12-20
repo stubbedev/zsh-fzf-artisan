@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/discover"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
@@ -45,10 +46,7 @@ func TestParityWithArtisanList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := autoload.Load(p.Dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	a := autoload.New(p.Dir, &cache.Memo{})
 	packages, err := a.Packages()
 	if err != nil {
 		t.Fatal(err)

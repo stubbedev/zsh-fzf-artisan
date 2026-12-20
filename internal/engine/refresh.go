@@ -3,22 +3,18 @@ package engine
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io/fs"
-	"os"
 	"time"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
-	"github.com/stubbedev/zsh-fzf-artisan/internal/discover"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/freshness"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/snapshot"
 )
 
-func (s *session) values(autoloads []string) error {
+func (s *session) values(memo *cache.Memo) error {
 	sources, err := s.loadSources()
 	if err != nil {
 		return err
@@ -28,20 +24,16 @@ func (s *session) values(autoloads []string) error {
 		return err
 	}
 	start := s.e.cfg.Now()
-	memo := s.openMemo(cache.SuffixValuesMemo, start, autoloads)
 	out := extract.ExtractAll(ws.lib, sources, memo)
-	if err := cache.WriteAtomic(s.cache.Path(cache.SuffixValuesMemo), memo.Encode()); err != nil {
+	if err := s.abortOnAutoload(); err != nil {
+		return err
+	}
+	if err := s.write(cache.SuffixValuesMemo, memo.Encode()); err != nil {
 		return err
 	}
 	s.snap.Values = out
 	s.snap.ValuesAt = start.UnixNano()
 	return nil
-}
-
-func (s *session) openMemo(suffix string, start time.Time, autoloads []string) *cache.Memo {
-	memo, err := cache.OpenMemo(s.cache.Path(suffix), start, autoloads)
-	s.warn(err)
-	return memo
 }
 
 type built struct {
@@ -71,7 +63,10 @@ func (s *session) startCatalog() (<-chan built, error) {
 func (s *session) finishCatalog(done <-chan built) {
 	b := <-done
 	s.warn(b.err)
-	s.warn(cache.WriteAtomic(s.cache.Path(cache.SuffixCatalogMemo), b.memo))
+	if s.ws.autoload.Err() != nil {
+		return
+	}
+	s.warn(s.write(cache.SuffixCatalogMemo, b.memo))
 	s.snap.Catalog = b.data
 	s.snap.CatalogAt = b.at.UnixNano()
 }
@@ -81,7 +76,7 @@ func (e *Engine) Refresh(cwd string) error { return e.refresh(cwd, waitLock) }
 func (e *Engine) RefreshIfIdle(cwd string) error { return e.refresh(cwd, tryLock) }
 
 func (e *Engine) refresh(cwd string, acquire acquire) error {
-	s, err := e.open(cwd)
+	s, err := e.session(cwd)
 	if err != nil {
 		return err
 	}
@@ -97,27 +92,17 @@ func (e *Engine) refresh(cwd string, acquire acquire) error {
 }
 
 func (s *session) refreshLocked() error {
-	if err := s.reopen(); err != nil {
+	if err := s.load(); err != nil {
 		return err
 	}
 	changed, err := s.refresh()
+	if err == nil && s.ws != nil {
+		err = s.abortOnAutoload()
+	}
 	if err != nil || !changed {
 		return err
 	}
 	return s.save()
-}
-
-func (s *session) reopen() error {
-	data, err := os.ReadFile(s.cache.Path(cache.SuffixSnapshot))
-	if errors.Is(err, fs.ErrNotExist) {
-		s.snap = snapshot.Snapshot{}
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf(errLoad, s.cache.Path(cache.SuffixSnapshot), err)
-	}
-	s.snap = s.decode(data)
-	return nil
 }
 
 func (s *session) refresh() (bool, error) {
@@ -134,11 +119,9 @@ func (s *session) refresh() (bool, error) {
 		catalogDone = done
 		defer s.finishCatalog(catalogDone)
 	}
-	autoloads, err := freshness.AutoloadSources(s.project, s.e.cfg.LookupEnv)
-	s.warn(err)
 	defsStale := s.defsStale(now)
 	if defsStale {
-		if err := s.fullDefs(now, autoloads); err != nil {
+		if err := s.fullDefs(now); err != nil {
 			return false, err
 		}
 	}
@@ -147,9 +130,10 @@ func (s *session) refresh() (bool, error) {
 		collected := s.startRuntime(want)
 		defer s.finishRuntime(want, collected)
 	}
-	valuesStale := defsStale || !s.snap.HasValues() || !s.valuesFresh(autoloads)
+	valuesMemo := s.openMemo(cache.SuffixValuesMemo, now)
+	valuesStale := defsStale || !s.snap.HasValues() || !valuesMemo.Fresh(cache.StampOf)
 	if valuesStale {
-		if err := s.values(autoloads); err != nil {
+		if err := s.values(valuesMemo); err != nil {
 			return false, err
 		}
 	}
@@ -209,13 +193,7 @@ func (s *session) defsStale(now time.Time) bool {
 	return newest.UnixNano() > s.snap.DefsAt
 }
 
-func (s *session) valuesFresh(autoloads []string) bool {
-	fresh, err := cache.MemoFresh(s.cache.Path(cache.SuffixValuesMemo), autoloads)
-	s.warn(err)
-	return fresh
-}
-
-func (s *session) fullDefs(now time.Time, autoloads []string) error {
+func (s *session) fullDefs(now time.Time) error {
 	ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
 	defer cancel()
 	listed := make(chan built, 1)
@@ -224,11 +202,8 @@ func (s *session) fullDefs(now time.Time, autoloads []string) error {
 		out, err := php.List(ctx, runner, p)
 		listed <- built{data: out, err: err}
 	}()
-	result, err := s.discoverChanged(now, autoloads)
+	result, err := s.discover(now)
 	if err != nil {
-		return err
-	}
-	if err := s.saveSources(result.Sources); err != nil {
 		return err
 	}
 	list := <-listed
@@ -243,15 +218,4 @@ func (s *session) fullDefs(now time.Time, autoloads []string) error {
 	s.warn(list.err)
 	s.setDefs(result.Commands, snapshot.OriginStatic, now)
 	return nil
-}
-
-func (s *session) discoverChanged(start time.Time, autoloads []string) (discover.Result, error) {
-	ws, err := s.workspace()
-	if err != nil {
-		return discover.Result{}, err
-	}
-	memo := s.openMemo(cache.SuffixCommandsMemo, start, autoloads)
-	result, err := discover.Discover(discover.Inputs{Project: s.project, Packages: ws.packages, Library: ws.lib, Memo: memo})
-	s.warn(err)
-	return result, cache.WriteAtomic(s.cache.Path(cache.SuffixCommandsMemo), memo.Encode())
 }
