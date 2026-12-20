@@ -42,8 +42,9 @@ build:
 cross target:
     GOOS={{quote(parent_directory(target))}} GOARCH={{quote(file_name(target))}} CGO_ENABLED=0 go build -o /dev/null ./cmd/artisan-comp
 
-[doc("Build the Nix package with its tests")]
+[doc("Build the Nix package with its tests, re-fetching the Go modules so a stale vendorHash fails")]
 nix:
+    nix build --print-build-logs --rebuild .#default.goModules
     nix build --print-build-logs .#default
 
 [doc("Check the shell shims: the zsh completion test and syntax of the fish and sh scripts")]
