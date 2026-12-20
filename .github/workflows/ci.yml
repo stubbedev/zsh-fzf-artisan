@@ -25,7 +25,11 @@ jobs:
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
 
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,9 +43,13 @@ jobs:
       - name: Test
         run: just test -race
       - name: Install the shells
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq zsh fish
+      - name: Install fish
+        if: runner.os == 'macOS'
+        run: brew install fish
       - name: Shell shims
         run: just test-shims
 
@@ -79,6 +87,12 @@ jobs:
   laravel-smoke:
     name: laravel-smoke (${{ matrix.app }})
     runs-on: ubuntu-latest
+    env:
+      COMPOSE_FILE: ${{ github.workspace }}/test/container/compose.yaml
+      APP_DIR: ${{ github.workspace }}/app
+      PHP_VERSION: ${{ matrix.php }}
+      ARTISAN_PHP_COMMAND: ${{ matrix.php-command }}
+      ARTISAN_PHP_PROJECT_DIR: ${{ matrix.php-project-dir }}
     strategy:
       fail-fast: false
       matrix:
@@ -101,6 +115,15 @@ jobs:
             packages: >-
               laravel/horizon laravel/telescope laravel/pulse filament/filament
               livewire/livewire spatie/laravel-permission spatie/laravel-backup
+          - app: Laravel latest through ARTISAN_PHP_COMMAND
+            laravel: "*"
+            php: "8.5"
+            php-command: docker compose exec -T app php
+          - app: Laravel latest through ARTISAN_PHP_PROJECT_DIR
+            laravel: "*"
+            php: "8.5"
+            php-command: docker compose exec -T -w / app php
+            php-project-dir: /var/www/html
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -129,5 +152,11 @@ jobs:
           composer require --no-interaction --prefer-dist --no-security-blocking --with-all-dependencies "${packages[@]}"
       - name: Static definitions match artisan list
         run: just parity app
+      - name: Start the php container
+        if: matrix.php-command
+        run: docker compose up --detach --wait
       - name: Completions against a real app
         run: just smoke app
+      - name: The container ran php
+        if: matrix.php-command
+        run: bin/artisan-comp doctor --cwd app | grep -F '(ARTISAN_PHP_COMMAND)'

@@ -1,0 +1,8 @@
+services:
+  app:
+    image: php:${PHP_VERSION:?set PHP_VERSION to the php of the app}-cli
+    command: [sleep, infinity]
+    init: true
+    working_dir: /var/www/html
+    volumes:
+      - ${APP_DIR:?set APP_DIR to the Laravel app}:/var/www/html
