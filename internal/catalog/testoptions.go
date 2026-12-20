@@ -15,7 +15,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
-	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
 )
 
 const (
@@ -89,7 +89,7 @@ func locateRunners(in Inputs) runnerSources {
 		arguments: in.Locator.Locate(phpunitArguments),
 		help:      in.Locator.Locate(phpunitHelp),
 		pestHelp:  in.Locator.Locate(pestHelp),
-		pest:      pestSourceFiles(in.Packages),
+		pest:      pestSourceFiles(in.Walker, in.Packages),
 	}
 }
 
@@ -213,11 +213,11 @@ func (b *builder) pestOptions(src runnerSources, r *runnerOptions) {
 	}
 }
 
-func pestSourceFiles(packages []autoload.Package) []string {
+func pestSourceFiles(w *walk.Walker, packages []autoload.Package) []string {
 	var paths []string
 	for _, p := range packages {
 		if strings.HasPrefix(p.Name, pestVendor) {
-			project.WalkPHP(filepath.Join(p.Dir, pestSources), func(path string) { paths = append(paths, path) })
+			w.PHP(filepath.Join(p.Dir, pestSources), func(path string) { paths = append(paths, path) })
 		}
 	}
 	return paths

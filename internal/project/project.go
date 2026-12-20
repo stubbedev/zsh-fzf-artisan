@@ -176,56 +176,15 @@ func inProject(dir, root string) bool {
 	return first != VendorDir
 }
 
+func (p Project) Owns(dir string) bool {
+	rel, err := filepath.Rel(p.Dir, dir)
+	return err == nil && !slices.ContainsFunc(strings.Split(rel, string(filepath.Separator)), Ignored)
+}
+
 func Ignored(name string) bool {
 	return strings.HasPrefix(name, hiddenPrefix) || name == VendorDir || name == nodeModules
 }
 
 func IsPHP(name string) bool { return strings.HasSuffix(name, token.TextSourceExtension) }
-
-func WalkPHP(dir string, visit func(path string)) {
-	f, err := os.Open(dir)
-	if err != nil {
-		return
-	}
-	entries, err := f.ReadDir(-1)
-	f.Close()
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		name := e.Name()
-		switch {
-		case e.IsDir():
-			if !Ignored(name) {
-				WalkPHP(filepath.Join(dir, name), visit)
-			}
-		case e.Type().IsRegular() && IsPHP(name):
-			visit(filepath.Join(dir, name))
-		}
-	}
-}
-
-func WalkConsolePHP(dir string, visit func(path string)) {
-	f, err := os.Open(dir)
-	if err != nil {
-		return
-	}
-	entries, err := f.ReadDir(-1)
-	f.Close()
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		name := e.Name()
-		if !e.IsDir() || Ignored(name) {
-			continue
-		}
-		if name == ConsoleDir {
-			WalkPHP(filepath.Join(dir, name), visit)
-			continue
-		}
-		WalkConsolePHP(filepath.Join(dir, name), visit)
-	}
-}
 
 const ConsoleDir = "Console"

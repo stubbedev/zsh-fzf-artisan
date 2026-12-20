@@ -17,6 +17,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
 )
 
 const (
@@ -33,12 +34,12 @@ const (
 
 func runnerInputs(t *testing.T, dir string) catalog.Inputs {
 	t.Helper()
-	a := autoload.New(dir, &cache.Memo{})
+	a := autoload.New(dir, os.LookupEnv, &cache.Memo{})
 	packages, err := a.Packages()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return catalog.Inputs{Project: project.Project{Dir: dir}, Packages: packages, Locator: a}
+	return catalog.Inputs{Project: project.Project{Dir: dir}, Packages: packages, Locator: a, Walker: walk.New(&cache.Memo{})}
 }
 
 func TestOptionsOfTheInstalledTestRunners(t *testing.T) {
@@ -83,11 +84,11 @@ func TestOptionsAreMemoizedByTheirSources(t *testing.T) {
 		}
 		return c[catalog.TestOptions]
 	}
-	before := built(cache.NewMemo(start, nil))
+	before := built(cache.NewMemo(start, cache.Context{}))
 	for _, c := range casefile.Fixed(t, testOptionsMemoCases, 2) {
 		rewriteInPlace(t, filepath.Join(dir, filepath.FromSlash(c[0])), filepath.Join(casefile.Dir, c[1]))
 	}
-	memo, err := cache.OpenMemo(memoPath, start, nil)
+	memo, err := cache.OpenMemo(memoPath, start, cache.Context{})
 	if err != nil {
 		t.Fatal(err)
 	}

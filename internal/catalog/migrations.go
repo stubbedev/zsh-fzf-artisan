@@ -33,7 +33,7 @@ func migrationPaths(dir string) []string {
 
 func (b *builder) tableNames(dir string) []string {
 	set := map[string]struct{}{}
-	for _, file := range memoized(b, memoTables, phpsrc.WalkTree(dir).Files(), createdTables) {
+	for _, file := range memoized(b, memoTables, b.walker.Tree(dir).Files(), createdTables) {
 		for _, table := range file.facts {
 			set[table] = struct{}{}
 		}

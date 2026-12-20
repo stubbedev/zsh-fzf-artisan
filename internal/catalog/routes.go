@@ -205,7 +205,7 @@ func readRoutes(dec *cache.Decoder) []route {
 }
 
 func (b *builder) routes(dir, consoleRoutes string) ([]complete.Candidate, []complete.Candidate) {
-	files := slices.DeleteFunc(phpsrc.WalkTree(dir).Files(), func(f cache.Dep) bool { return f.Path == consoleRoutes })
+	files := slices.DeleteFunc(b.walker.Tree(dir).Files(), func(f cache.Dep) bool { return f.Path == consoleRoutes })
 	names := map[string]string{}
 	uris := grouped{}
 	for _, file := range memoized(b, memoRoutes, files, routeCodec) {

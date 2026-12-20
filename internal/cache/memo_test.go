@@ -3,6 +3,7 @@ package cache_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,12 +12,14 @@ import (
 )
 
 const (
-	memoCases   = "memo.cases"
-	memoFields  = 4
-	memoFile    = "project.memo"
-	contextFile = "composer.lock"
-	fileContent = "<?php\n"
-	moreContent = "// edited\n"
+	memoCases     = "memo.cases"
+	memoFields    = 4
+	memoFile      = "project.memo"
+	contextFile   = "composer.lock"
+	memoEnvCases  = "memo_env.cases"
+	memoEnvFields = 3
+	fileContent   = "<?php\n"
+	moreContent   = "// edited\n"
 
 	errLookup        = "Lookup(%s, %q) = %q, %v; want %q"
 	errStale         = "Lookup(%s, %q) is stale before any change"
@@ -25,6 +28,7 @@ const (
 	errUnvisitedLost = "KeepUnvisited dropped the fresh record %q"
 	errStaleCarried  = "KeepUnvisited carried the stale record %q"
 	errContextKept   = "records survived a changed context file"
+	errEnvKept       = "records survived %s changing from %q to %q"
 	errCorruptOpened = "byte %d flipped or cut: error %v, records %v; want an error and no records"
 	errUnsettledKept = "a record depending on a file modified during the build was kept"
 	errSettledLost   = "a settled record was lost: %q"
@@ -63,16 +67,16 @@ func writeAt(t testing.TB, path string, mtime time.Time, content string) {
 type memoProject struct {
 	dir     string
 	records []memoRecord
-	context []string
+	context cache.Context
 	start   time.Time
 }
 
 func newMemoProject(t testing.TB) memoProject {
 	t.Helper()
 	p := memoProject{dir: t.TempDir(), records: memoRecords(t), start: time.Now()}
-	p.context = []string{p.path(contextFile)}
+	p.context = cache.Context{Files: []string{p.path(contextFile)}, Env: memoEnv(t)}
 	old := p.start.Add(-time.Hour)
-	writeAt(t, p.context[0], old, fileContent)
+	writeAt(t, p.context.Files[0], old, fileContent)
 	for _, r := range p.records {
 		writeAt(t, p.path(r.dep), old, fileContent)
 	}
@@ -155,7 +159,7 @@ func TestMemoDropsEverythingWhenTheContextChanges(t *testing.T) {
 
 	p := newMemoProject(t)
 	path := p.save(t, p.build(t))
-	writeAt(t, p.context[0], p.start.Add(-time.Hour), fileContent+moreContent)
+	writeAt(t, p.context.Files[0], p.start.Add(-time.Hour), fileContent+moreContent)
 	m := p.open(t, path)
 	for _, r := range p.records {
 		if _, ok := m.Lookup(r.table, r.key); ok {
@@ -163,6 +167,32 @@ func TestMemoDropsEverythingWhenTheContextChanges(t *testing.T) {
 		}
 	}
 	p.fresh(t, path, false)
+}
+
+func TestMemoDropsEverythingWhenTheEnvironmentChanges(t *testing.T) {
+	t.Parallel()
+
+	for i, c := range casefile.Fixed(t, memoEnvCases, memoEnvFields) {
+		p := newMemoProject(t)
+		path := p.save(t, p.build(t))
+		p.context.Env = slices.Clone(p.context.Env)
+		p.context.Env[i].Value = c[2]
+		m := p.open(t, path)
+		for _, r := range p.records {
+			if _, ok := m.Lookup(r.table, r.key); ok {
+				t.Fatalf(errEnvKept, c[0], c[1], c[2])
+			}
+		}
+	}
+}
+
+func memoEnv(t testing.TB) []cache.Setting {
+	t.Helper()
+	var out []cache.Setting
+	for _, c := range casefile.Fixed(t, memoEnvCases, memoEnvFields) {
+		out = append(out, cache.Setting{Name: c[0], Value: c[1]})
+	}
+	return out
 }
 
 func TestMemoKeepsOnlySettledRecords(t *testing.T) {

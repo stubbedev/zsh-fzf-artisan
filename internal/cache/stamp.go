@@ -40,3 +40,14 @@ func (s Stamps) Of(path string) Stamp {
 	s[path] = stamp
 	return stamp
 }
+
+type Change struct {
+	ModTime int64
+	Changed int64
+	Size    int64
+	Inode   uint64
+}
+
+func (c Change) Newest() int64 { return max(c.ModTime, c.Changed) }
+
+func (c Change) ChangeStamp() Stamp { return Stamp{ModTime: c.Changed, Size: c.Size, Inode: c.Inode} }

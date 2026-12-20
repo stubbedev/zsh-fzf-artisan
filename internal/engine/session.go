@@ -18,6 +18,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/snapshot"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
 )
 
 const (
@@ -31,8 +32,9 @@ type session struct {
 	cache     cache.Project
 	snap      snapshot.Snapshot
 	release   func() error
-	autoloads []string
+	autoloads *cache.Context
 	ws        *workspace
+	walk      *walk.Walker
 	aborted   bool
 	warnings  []error
 }
@@ -104,6 +106,9 @@ func (s *session) close() {
 		}
 		s.warn(s.ws.lib.Close())
 	}
+	if s.walk != nil {
+		s.warn(s.walk.Err())
+	}
 	s.warn(s.release())
 	s.snap = snapshot.Snapshot{}
 }
@@ -124,26 +129,44 @@ func (s *session) saveIfAbsent() error {
 	return s.save()
 }
 
-func (s *session) autoloadSources() []string {
+func (s *session) autoloadContext() cache.Context {
 	if s.autoloads == nil {
-		autoloads, err := freshness.AutoloadSources(s.project, s.e.cfg.LookupEnv)
+		files, err := freshness.AutoloadSources(s.project, s.e.cfg.LookupEnv)
 		s.warn(err)
-		s.autoloads = autoloads
+		s.autoloads = &cache.Context{Files: files, Env: autoload.Environment(s.e.cfg.LookupEnv)}
 	}
-	return s.autoloads
+	return *s.autoloads
 }
 
-func (s *session) openMemo(suffix string, start time.Time) *cache.Memo {
-	memo, err := cache.OpenMemo(s.cache.Path(suffix), start, s.autoloadSources())
+func (s *session) openMemo(suffix string, start time.Time, context cache.Context) *cache.Memo {
+	memo, err := cache.OpenMemo(s.cache.Path(suffix), start, context)
 	s.warn(err)
 	return memo
+}
+
+func (s *session) saveListings() error {
+	if s.walk == nil {
+		return nil
+	}
+	data, changed := s.walk.Encode(s.project.Owns)
+	if !changed {
+		return nil
+	}
+	return s.write(cache.SuffixWalkMemo, data)
+}
+
+func (s *session) walker() *walk.Walker {
+	if s.walk == nil {
+		s.walk = walk.New(s.openMemo(cache.SuffixWalkMemo, s.e.cfg.Now(), cache.Context{}))
+	}
+	return s.walk
 }
 
 func (s *session) workspace() (*workspace, error) {
 	if s.ws != nil {
 		return s.ws, nil
 	}
-	a := autoload.New(s.project.Dir, s.openMemo(cache.SuffixAutoloadMemo, s.e.cfg.Now()))
+	a := autoload.New(s.project.Dir, s.e.cfg.LookupEnv, s.openMemo(cache.SuffixAutoloadMemo, s.e.cfg.Now(), s.autoloadContext()))
 	packages, err := a.Packages()
 	if err != nil {
 		return nil, err
@@ -163,8 +186,8 @@ func (s *session) discover(start time.Time) (discover.Result, error) {
 	if err != nil {
 		return discover.Result{}, err
 	}
-	memo := s.openMemo(cache.SuffixCommandsMemo, start)
-	result, err := discover.Discover(discover.Inputs{Project: s.project, Packages: ws.packages, Library: ws.lib, Memo: memo})
+	memo := s.openMemo(cache.SuffixCommandsMemo, start, s.autoloadContext())
+	result, err := discover.Discover(discover.Inputs{Project: s.project, Packages: ws.packages, Library: ws.lib, Memo: memo, Walker: s.walker()})
 	s.warn(err)
 	if err := s.abortOnAutoload(); err != nil {
 		return discover.Result{}, err
@@ -210,7 +233,7 @@ func (s *session) catalogSet(set catalog.Set) []complete.Candidate {
 		s.warn(err)
 		return nil
 	}
-	values, err := catalog.BuildSet(catalog.Inputs{Project: s.project, Packages: ws.packages, Locator: ws.autoload}, set)
+	values, err := catalog.BuildSet(catalog.Inputs{Project: s.project, Packages: ws.packages, Locator: ws.autoload, Walker: s.walker()}, set)
 	s.warn(err)
 	return values
 }

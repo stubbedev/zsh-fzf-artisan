@@ -43,17 +43,16 @@ type built struct {
 	err  error
 }
 
-func (s *session) startCatalog() (<-chan built, error) {
+func (s *session) startCatalog(start time.Time) (<-chan built, error) {
 	ws, err := s.workspace()
 	if err != nil {
 		return nil, err
 	}
 	done := make(chan built, 1)
-	in := catalog.Inputs{Project: s.project, Packages: ws.packages, Locator: ws.autoload}
-	now, path := s.e.cfg.Now, s.cache.Path(cache.SuffixCatalogMemo)
+	in := catalog.Inputs{Project: s.project, Packages: ws.packages, Locator: ws.autoload, Walker: s.walker()}
+	path := s.cache.Path(cache.SuffixCatalogMemo)
 	go func() {
-		start := now()
-		memo, memoErr := cache.OpenMemo(path, start, nil)
+		memo, memoErr := cache.OpenMemo(path, start, cache.Context{})
 		c, err := catalog.Build(in, memo)
 		done <- built{data: c.Encode(), memo: memo.Encode(), at: start, err: errors.Join(memoErr, err)}
 	}()
@@ -95,6 +94,7 @@ func (s *session) refreshLocked() error {
 	if err := s.load(); err != nil {
 		return err
 	}
+	defer func() { s.warn(s.saveListings()) }()
 	changed, err := s.refresh()
 	if err == nil && s.ws != nil {
 		err = s.abortOnAutoload()
@@ -107,12 +107,12 @@ func (s *session) refreshLocked() error {
 
 func (s *session) refresh() (bool, error) {
 	now := s.e.cfg.Now()
-	catalogNewest, err := freshness.CatalogSources(s.project, s.e.cfg.LookupEnv)
+	catalogNewest, err := freshness.CatalogSources(s.project, s.e.cfg.LookupEnv, s.walker())
 	s.warn(err)
 	catalogStale := !s.snap.HasCatalog() || catalogNewest.UnixNano() > s.snap.CatalogAt
 	var catalogDone <-chan built
 	if catalogStale {
-		done, err := s.startCatalog()
+		done, err := s.startCatalog(now)
 		if err != nil {
 			return false, err
 		}
@@ -130,7 +130,7 @@ func (s *session) refresh() (bool, error) {
 		collected := s.startRuntime(want)
 		defer s.finishRuntime(want, collected)
 	}
-	valuesMemo := s.openMemo(cache.SuffixValuesMemo, now)
+	valuesMemo := s.openMemo(cache.SuffixValuesMemo, now, s.autoloadContext())
 	valuesStale := defsStale || !s.snap.HasValues() || !valuesMemo.Fresh(cache.StampOf)
 	if valuesStale {
 		if err := s.values(valuesMemo); err != nil {
@@ -188,7 +188,7 @@ func (s *session) defsStale(now time.Time) bool {
 	case s.snap.Origin == snapshot.OriginStatic && now.Sub(time.Unix(0, s.snap.DefsAt)) > staticRetry:
 		return true
 	}
-	newest, err := freshness.CommandSources(s.project, s.e.cfg.LookupEnv)
+	newest, err := freshness.CommandSources(s.project, s.e.cfg.LookupEnv, s.walker())
 	s.warn(err)
 	return newest.UnixNano() > s.snap.DefsAt
 }

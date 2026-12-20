@@ -14,6 +14,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
 )
 
 const (
@@ -39,14 +40,14 @@ func discoverFixture(t *testing.T, rel string) (string, discover.Result) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := autoload.New(p.Dir, &cache.Memo{})
+	a := autoload.New(p.Dir, os.LookupEnv, &cache.Memo{})
 	packages, err := a.Packages()
 	if err != nil {
 		t.Fatal(err)
 	}
 	lib := phpsrc.NewLibrary(a)
 	defer lib.Close()
-	got, err := discover.Discover(discover.Inputs{Project: p, Packages: packages, Library: lib})
+	got, err := discover.Discover(discover.Inputs{Project: p, Packages: packages, Library: lib, Walker: walk.New(&cache.Memo{})})
 	if err != nil {
 		t.Fatal(err)
 	}

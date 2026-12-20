@@ -14,9 +14,9 @@ import (
 
 const (
 	memoMagic    = "artisan-memo"
-	memoVersion  = 1
+	memoVersion  = 2
 	checksumSize = 4
-	racyWindow   = 2 * time.Second
+	RacyWindow   = 2 * time.Second
 
 	textMagic    = "not a memo file"
 	textChecksum = "checksum mismatch"
@@ -40,6 +40,16 @@ type Dep struct {
 	Stamp Stamp
 }
 
+type Setting struct {
+	Name  string
+	Value string
+}
+
+type Context struct {
+	Files []string
+	Env   []Setting
+}
+
 type memoRecord struct {
 	deps []int
 	data string
@@ -49,6 +59,7 @@ type memoFile struct {
 	strings  []string
 	stamps   []Stamp
 	context  []int
+	env      []Setting
 	tables   []map[string]memoRecord
 	complete bool
 }
@@ -68,14 +79,15 @@ type Memo struct {
 	stamped          []bool
 	clashed          []bool
 	context          []int
+	env              []Setting
 	tables           [][]pendingRecord
 	unsettledContext bool
 	partial          bool
 }
 
-func NewMemo(start time.Time, context []string) *Memo {
-	m := &Memo{settled: start.Add(-racyWindow).UnixNano(), index: map[string]int{}}
-	for _, path := range context {
+func NewMemo(start time.Time, context Context) *Memo {
+	m := &Memo{settled: start.Add(-RacyWindow).UnixNano(), index: map[string]int{}, env: context.Env}
+	for _, path := range context.Files {
 		d := Dep{path, StampOf(path)}
 		m.unsettledContext = m.unsettledContext || !m.isSettled(d.Stamp)
 		m.context = append(m.context, m.dep(d))
@@ -83,10 +95,10 @@ func NewMemo(start time.Time, context []string) *Memo {
 	return m
 }
 
-func OpenMemo(path string, start time.Time, context []string) (*Memo, error) {
+func OpenMemo(path string, start time.Time, context Context) (*Memo, error) {
 	m := NewMemo(start, context)
 	prev, found, err := readMemo(path)
-	if found && prev.contextIs(m.contextDeps()) {
+	if found && prev.contextIs(m.contextDeps(), m.env) {
 		m.prev = prev
 	}
 	return m, err
@@ -147,8 +159,8 @@ func (m *Memo) contextDeps() []Dep {
 	return out
 }
 
-func (f memoFile) contextIs(context []Dep) bool {
-	if len(f.context) != len(context) {
+func (f memoFile) contextIs(context []Dep, env []Setting) bool {
+	if len(f.context) != len(context) || !slices.Equal(f.env, env) {
 		return false
 	}
 	for i, d := range f.context {
@@ -287,6 +299,11 @@ func (m *Memo) Encode() []byte {
 	for _, d := range m.context {
 		e.Int(d)
 	}
+	e.Int(len(m.env))
+	for _, s := range m.env {
+		e.String(s.Name)
+		e.String(s.Value)
+	}
 	e.Int(len(kept))
 	for _, records := range kept {
 		e.Int(len(records))
@@ -303,7 +320,10 @@ func (m *Memo) Encode() []byte {
 }
 
 func (m *Memo) encodedSize() int {
-	size := len(memoMagic) + checksumSize + (len(m.context)+len(m.tables)+4)*binary.MaxVarintLen64
+	size := len(memoMagic) + checksumSize + (len(m.context)+len(m.tables)+5)*binary.MaxVarintLen64
+	for _, s := range m.env {
+		size += len(s.Name) + len(s.Value) + 2*binary.MaxVarintLen64
+	}
 	for _, str := range m.strs {
 		size += len(str) + 4*binary.MaxVarintLen64
 	}
@@ -339,6 +359,10 @@ func parseMemo(body string) (memoFile, error) {
 		f.stamps[i] = Stamp{ModTime: d.Int64(), Size: d.Int64(), Inode: d.Uint64()}
 	}
 	f.context = d.indices(d.Len(), n)
+	f.env = make([]Setting, d.Len())
+	for i := range f.env {
+		f.env[i] = Setting{Name: d.String(), Value: d.String()}
+	}
 	f.tables = make([]map[string]memoRecord, d.Len())
 	for t := range f.tables {
 		records := d.Len()

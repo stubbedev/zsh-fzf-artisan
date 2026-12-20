@@ -89,11 +89,11 @@ func suggestionSet(command string) (Set, bool) {
 
 func (s Set) suggestion() nameSuggestion { return nameSuggestions[s-firstSuggestion] }
 
-func (n nameSuggestion) suggest(p project.Project, bases []complete.Candidate) []complete.Candidate {
+func (n nameSuggestion) suggest(in Inputs, bases []complete.Candidate) []complete.Candidate {
 	if len(bases) == 0 {
 		return nil
 	}
-	existing := classFiles(p, n.dir)
+	existing := classFiles(in.Walker, in.Project, n.dir)
 	out := make([]complete.Candidate, 0, len(bases)*len(n.templates))
 	for _, base := range bases {
 		for _, t := range n.templates {

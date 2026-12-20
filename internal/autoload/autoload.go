@@ -35,6 +35,11 @@ const (
 	autoloadReal     = "autoload_real.php"
 	Lockfile         = "composer.lock"
 
+	envManifest     = "COMPOSER"
+	envComposerHome = "COMPOSER_HOME"
+	envUserHome     = "HOME"
+	envXDGConfig    = "XDG_CONFIG_HOME"
+
 	errLoad      = "loading composer autoload for %s: %w"
 	errInstalled = "reading %s: %w"
 	errPackages  = "decoding the memoized packages of %s: %w"
@@ -48,8 +53,20 @@ const (
 
 var present = cache.Stamp{Size: 1}
 
+var composerEnv = []string{envManifest, project.EnvVendorDir, envComposerHome, envUserHome, envXDGConfig}
+
+func Environment(lookupEnv func(string) (string, bool)) []cache.Setting {
+	out := make([]cache.Setting, len(composerEnv))
+	for i, name := range composerEnv {
+		value, _ := lookupEnv(name)
+		out[i] = cache.Setting{Name: name, Value: value}
+	}
+	return out
+}
+
 type Autoload struct {
 	projectDir string
+	lookupEnv  func(string) (string, bool)
 	mu         sync.Mutex
 	memo       *cache.Memo
 	located    map[string]location
@@ -59,8 +76,8 @@ type Autoload struct {
 	err        error
 }
 
-func New(projectDir string, memo *cache.Memo) *Autoload {
-	return &Autoload{projectDir: projectDir, memo: memo, located: map[string]location{}}
+func New(projectDir string, lookupEnv func(string) (string, bool), memo *cache.Memo) *Autoload {
+	return &Autoload{projectDir: projectDir, lookupEnv: lookupEnv, memo: memo, located: map[string]location{}}
 }
 
 func (a *Autoload) load() (*composer.Autoload, error) {
@@ -68,7 +85,7 @@ func (a *Autoload) load() (*composer.Autoload, error) {
 		return a.composer, a.err
 	}
 	a.loaded = true
-	c, err := composer.Load(composer.Host{FS: hostfs.OS(), LookupEnv: os.LookupEnv}, a.projectDir)
+	c, err := composer.Load(composer.Host{FS: hostfs.OS(), LookupEnv: a.lookupEnv}, a.projectDir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:

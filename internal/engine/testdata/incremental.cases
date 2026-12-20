@@ -1,4 +1,4 @@
-# operation  file in the project  replacement under incremental/edits, or the new path of a rename
+# operation (rewind: rename to a name of the same length and put the directory's mtime back)  file in the project  replacement under incremental/edits, or the new path of a rename
 edit    tests/Feature/ExampleTest.php         ExampleTest.php
 add     tests/Unit/NewTest.php                NewTest.php
 delete  tests/Unit/OldTest.php
@@ -15,3 +15,8 @@ edit    config/queue.php                      queue.php
 add     database/migrations/2024_01_02_000000_create_parts_table.php  create_parts_table.php
 edit    routes/web.php                        web.php
 rename  app/Models/Thing.php                  app/Models/Widget.php
+add     tests/Unit/Deep/Nested/DeepTest.php   DeepTest.php
+add     app/Console/Commands/Deep/DeepCommand.php  DeepCommand.php
+rename  app/Console/Commands/Deep/DeepCommand.php  app/Console/Commands/Deep/DeeperCommand.php
+rewind  database/migrations/2024_01_01_000000_create_things_table.php  database/migrations/2024_01_01_000001_create_things_table.php
+delete  app/Console/Commands/Deep/DeeperCommand.php

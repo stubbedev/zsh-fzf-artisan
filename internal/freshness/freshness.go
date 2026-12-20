@@ -11,9 +11,10 @@ import (
 	"time"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/discover"
-	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
 )
 
 const (
@@ -77,13 +78,15 @@ func (n *newest) result() time.Time {
 }
 
 func (n *newest) file(path string) {
-	nanos, err := changed(path)
+	change, err := cache.ChangeOf(path)
 	if err != nil {
 		n.offer(nearestDir(path))
 		return
 	}
-	n.offerNanos(nanos)
+	n.offerNanos(change.Newest())
 }
+
+func (n *newest) tree(w *walk.Walker, dir string) { n.offerNanos(w.Tree(dir).Newest()) }
 
 func nearestDir(path string) (time.Time, bool) {
 	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
@@ -109,7 +112,7 @@ func installed(p project.Project, lookupEnv func(string) (string, bool)) (string
 	return autoload.InstalledPath(vendor), err
 }
 
-func CommandSources(p project.Project, lookupEnv func(string) (string, bool)) (time.Time, error) {
+func CommandSources(p project.Project, lookupEnv func(string) (string, bool), w *walk.Walker) (time.Time, error) {
 	n := newNewest()
 	n.file(p.Artisan)
 	generatedFiles, vendorErr := generatedPaths(p, lookupEnv)
@@ -120,22 +123,22 @@ func CommandSources(p project.Project, lookupEnv func(string) (string, bool)) (t
 		n.file(p.Path(rel))
 	}
 	for _, rel := range commandDirs {
-		phpTree(p.Path(rel), n)
+		n.tree(w, p.Path(rel))
 	}
 	roots, err := p.SourceRoots()
-	for _, root := range roots {
-		consolePHP(root, n)
+	for _, dir := range w.ConsoleDirs(roots) {
+		n.walk(func() { n.tree(w, dir) })
 	}
 	n.offer(gitHeadTime(p.Dir))
 	return n.result(), errors.Join(vendorErr, err)
 }
 
-func CatalogSources(p project.Project, lookupEnv func(string) (string, bool)) (time.Time, error) {
+func CatalogSources(p project.Project, lookupEnv func(string) (string, bool), w *walk.Walker) (time.Time, error) {
 	n := newNewest()
 	installedJSON, err := installed(p, lookupEnv)
 	n.file(installedJSON)
 	for _, rel := range catalogDirs {
-		phpTree(p.Path(rel), n)
+		n.tree(w, p.Path(rel))
 	}
 	for _, rel := range catalogFiles {
 		n.file(p.Path(rel))
@@ -144,22 +147,6 @@ func CatalogSources(p project.Project, lookupEnv func(string) (string, bool)) (t
 	n.offer(gitHeadTime(p.Dir))
 	return n.result(), err
 }
-
-func consolePHP(dir string, n *newest) {
-	for _, e := range phpsrc.ReadDir(dir) {
-		if !e.IsDir() || project.Ignored(e.Name()) {
-			continue
-		}
-		path := filepath.Join(dir, e.Name())
-		if e.Name() == project.ConsoleDir {
-			n.walk(func() { phpTree(path, n) })
-			continue
-		}
-		n.walk(func() { consolePHP(path, n) })
-	}
-}
-
-func phpTree(dir string, n *newest) { n.offerNanos(phpsrc.WalkTree(dir).Newest()) }
 
 func gitHeadTime(dir string) (time.Time, bool) {
 	dot := filepath.Join(dir, gitDir)

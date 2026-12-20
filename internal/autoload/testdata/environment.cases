@@ -1,0 +1,5 @@
+# variable set for the second session ("" for none)  its value  package installed in the vendor dir it selects
+""                   ""          acme/main
+COMPOSER_VENDOR_DIR  lib/deps    acme/alt
+COMPOSER             other.json  acme/alt
+COMPOSER_HOME        home        acme/alt

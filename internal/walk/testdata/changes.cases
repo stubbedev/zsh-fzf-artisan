@@ -1,0 +1,13 @@
+# operation (rewind: rename to a name of the same length, touch it, put the directory's mtime back)  path under the tree  replacement under edits, the new path of a rename, or ""  whether a fresh walk sees a difference
+add     app/Modules/Billing/Console/Commands/NewCommand.php  Edited.php             true
+add     app/Modules/Billing/Console/Refund.php               Edited.php             true
+edit    app/Models/User.php                                  Edited.php             true
+rewind  app/Console/Kernel.php                                app/Console/Kernal.php  true
+delete  app/Console/Commands/SyncCommand.php                 ""                     true
+rename  app/Models/User.php                                  app/Models/Member.php  true
+rename  app/Modules/Billing                                  app/Modules/Payments   true
+rename  app/Models/notes.txt                                 app/Models/Notes.php   true
+add     app/Modules/Shipping/Console/ShipCommand.php         Edited.php             true
+delete  app/Modules/Payments/Console                         ""                     true
+add     app/.hidden/Other.php                                Edited.php             false
+add     tests/Feature/BetaTest.php                           Edited.php             true

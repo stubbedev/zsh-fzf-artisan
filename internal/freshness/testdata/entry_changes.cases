@@ -1,4 +1,4 @@
-# sources  op  path in testdata/project  rename target ("" otherwise)  whether the sources must turn newer
+# sources  op (rewind: rename to a name of the same length, touch it, put the directory's mtime back)  path in testdata/project  rename target ("" otherwise)  whether the sources must turn newer
 commands  remove  .env                            ""                  true
 commands  rename  .env                            .env.bak            true
 commands  rename  .env.example                    .env                true
@@ -23,3 +23,12 @@ catalog   create  .env.staging                    ""                  true
 catalog   remove  phpunit.xml                     ""                  true
 catalog   rename  phpunit.xml                     phpunit.xml.dist    true
 catalog   remove  config/app.php                  ""                  true
+commands  create  app/Console/Commands/New.php    ""                  true
+commands  create  app/Console/Commands/Deep/New.php  ""               true
+commands  rewind  app/Console/Commands/Deep/DeepCommand.php  app/Console/Commands/Deep/DeepCommanT.php  true
+commands  rename  app/Console/Commands/Deep/DeepCommand.php  app/Console/Commands/Deep/Renamed.php  true
+commands  remove  app/Console/Commands/Deep        ""                 true
+commands  create  app/Models/User.php             ""                  false
+catalog   create  tests/Feature/NewTest.php       ""                  true
+catalog   rewind  tests/Feature/ExampleTest.php   tests/Feature/ExampleTesT.php  true
+catalog   create  app/Console/Commands/Deep/New.php  ""               false

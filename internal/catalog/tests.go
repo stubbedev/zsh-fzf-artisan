@@ -87,7 +87,7 @@ func readTests(dec *cache.Decoder) testFacts {
 func (b *builder) testNamesAndGroups(p project.Project) ([]complete.Candidate, []complete.Candidate) {
 	var declared []declaredTest
 	counts := map[string]int{}
-	for _, file := range memoized(b, memoTests, phpsrc.WalkTree(p.Path(project.TestsDir)).Files(), testCodec) {
+	for _, file := range memoized(b, memoTests, b.walker.Tree(p.Path(project.TestsDir)).Files(), testCodec) {
 		rel := relative(p.Dir, file.path)
 		for _, name := range file.facts.names {
 			declared = append(declared, declaredTest{name, rel})

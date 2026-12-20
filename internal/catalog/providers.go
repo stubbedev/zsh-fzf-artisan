@@ -46,7 +46,7 @@ func readProvider(dec *cache.Decoder) providerFacts {
 
 func (b *builder) providersAndTags(in Inputs) ([]complete.Candidate, []complete.Candidate) {
 	appDir := in.Project.Path(project.ProvidersDir)
-	files := phpsrc.WalkTree(appDir).Files()
+	files := b.walker.Tree(appDir).Files()
 	providers := map[string]string{}
 	for _, p := range in.Packages {
 		for _, provider := range p.Providers {
@@ -56,7 +56,7 @@ func (b *builder) providersAndTags(in Inputs) ([]complete.Candidate, []complete.
 			}
 		}
 		if p.Name == autoload.FrameworkPackage {
-			for _, f := range phpsrc.WalkTree(p.Dir).Files() {
+			for _, f := range b.walker.Tree(p.Dir).Files() {
 				if strings.HasSuffix(f.Path, serviceProvider) {
 					files = append(files, f)
 				}

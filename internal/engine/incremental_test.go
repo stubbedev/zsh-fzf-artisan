@@ -21,6 +21,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/snapshot"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
 )
 
 const (
@@ -39,6 +40,7 @@ const (
 	opAdd    = "add"
 	opDelete = "delete"
 	opRename = "rename"
+	opRewind = "rewind"
 
 	benchTestsDir   = "tests"
 	benchConsoleDir = "app/Console"
@@ -57,6 +59,7 @@ const (
 	errCorruptUnreported = "Refresh over corrupt memos = %v, want an error wrapping cache.ErrCorrupt"
 	errCorruptReports    = "corrupt memos reported %d times in %v, want %d"
 	errCorruptKept       = "the memos stayed corrupt after a refresh: %v"
+	errNoWalkMemo        = "no directory listings memoized after a refresh: %v"
 )
 
 var copiedExtensions = []string{phpsrc.Extension, extJSON, extLock, extXML}
@@ -196,7 +199,11 @@ func mutate(t *testing.T, app string, c []string, mtime time.Time) {
 	var err error
 	switch c[0] {
 	case opEdit, opAdd:
-		err = os.WriteFile(path, readFixture(t, filepath.Join(incrementalEdits, c[2])), 0o644)
+		err = add(path, readFixture(t, filepath.Join(incrementalEdits, c[2])))
+	case opRewind:
+		to := filepath.Join(app, filepath.FromSlash(c[2]))
+		err = rewind(path, to)
+		touched = []string{to}
 	case opDelete:
 		err = os.Remove(path)
 		touched = touched[1:]
@@ -215,6 +222,22 @@ func mutate(t *testing.T, app string, c []string, mtime time.Time) {
 			t.Fatal(err)
 		}
 	}
+}
+
+func add(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o644)
+}
+
+func rewind(path, to string) error {
+	dir := filepath.Dir(path)
+	info, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(os.Rename(path, to), os.Chtimes(dir, info.ModTime(), info.ModTime()))
 }
 
 func rewriteInPlace(t *testing.T, path string, data []byte) {
@@ -244,7 +267,7 @@ type fixtureRun struct {
 
 func newFixtureRun(t *testing.T) *fixtureRun {
 	t.Helper()
-	built := time.Now().Add(-time.Hour).Truncate(time.Second)
+	built := time.Now().Add(time.Hour).Truncate(time.Second)
 	r := &fixtureRun{
 		app:   copyProject(t, filepath.Join(casefile.Dir, incrementalProject), keepAll, built.Add(-time.Hour)),
 		clock: &clock{built},
@@ -254,6 +277,9 @@ func newFixtureRun(t *testing.T) *fixtureRun {
 	r.tabs = cache.Dir(t.TempDir())
 	r.tab = staticEngine(t, r.tabs, r.clock.Now)
 	r.refreshed(t)
+	if _, err := os.Stat(r.dir.Project(r.app, testVersion).Path(cache.SuffixWalkMemo)); err != nil {
+		t.Fatalf(errNoWalkMemo, err)
+	}
 	r.firstTab(t)
 	return r
 }
@@ -376,6 +402,7 @@ func (r *fixtureRun) corrupt(t *testing.T, memos []string) {
 func BenchmarkRefreshIncremental(b *testing.B) {
 	src, _ := benchApp(b)
 	app := copyProject(b, src, keepSources, time.Now().Add(-time.Hour))
+	time.Sleep(cache.RacyWindow)
 	e := benchEngine(b, cache.Dir(b.TempDir()))
 	refresh(b, e, app)
 	b.Run(benchNothing, func(b *testing.B) {
@@ -405,7 +432,7 @@ func BenchmarkRefreshIncremental(b *testing.B) {
 
 func firstPHP(dir string) string {
 	var first string
-	project.WalkPHP(dir, func(path string) {
+	walk.New(&cache.Memo{}).PHP(dir, func(path string) {
 		if first == token.TextNone {
 			first = path
 		}

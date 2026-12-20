@@ -20,6 +20,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
 )
 
 const (
@@ -48,11 +49,13 @@ type Inputs struct {
 	Project  project.Project
 	Packages []autoload.Package
 	Locator  phpsrc.Locator
+	Walker   *walk.Walker
 }
 
 type builder struct {
-	errs []error
-	memo *cache.Memo
+	errs   []error
+	memo   *cache.Memo
+	walker *walk.Walker
 }
 
 func (b *builder) note(err error) {
@@ -156,10 +159,10 @@ func sources() []source {
 	return []source{
 		described(Models, func(b *builder, in Inputs) []complete.Candidate { return b.models(in.Project) }),
 		described(Seeders, func(_ *builder, in Inputs) []complete.Candidate {
-			return candidates(classFiles(in.Project, project.SeedersDir))
+			return candidates(classFiles(in.Walker, in.Project, project.SeedersDir))
 		}),
 		described(Events, func(_ *builder, in Inputs) []complete.Candidate {
-			return candidates(classFiles(in.Project, project.EventsDir))
+			return candidates(classFiles(in.Walker, in.Project, project.EventsDir))
 		}),
 		configSource(),
 		two(Tests, Groups, func(b *builder, in Inputs) ([]complete.Candidate, []complete.Candidate) {
@@ -184,7 +187,7 @@ func sources() []source {
 }
 
 func Build(in Inputs, memo *cache.Memo) (*Catalog, error) {
-	b := &builder{memo: memo}
+	b := &builder{memo: memo, walker: in.Walker}
 	c := &Catalog{}
 	for _, src := range sources() {
 		for i, values := range src.build(b, in) {
@@ -193,7 +196,7 @@ func Build(in Inputs, memo *cache.Memo) (*Catalog, error) {
 	}
 	for s := firstSuggestion; s < numSets; s++ {
 		n := s.suggestion()
-		c[s] = n.suggest(in.Project, c[n.base.set])
+		c[s] = n.suggest(in, c[n.base.set])
 	}
 	return c, errors.Join(b.errs...)
 }
@@ -202,9 +205,9 @@ func BuildSet(in Inputs, s Set) ([]complete.Candidate, error) {
 	if s >= firstSuggestion {
 		n := s.suggestion()
 		bases, err := BuildSet(in, n.base.set)
-		return n.suggest(in.Project, bases), err
+		return n.suggest(in, bases), err
 	}
-	b := &builder{memo: &cache.Memo{}}
+	b := &builder{memo: &cache.Memo{}, walker: in.Walker}
 	for _, src := range sources() {
 		if i := slices.Index(src.sets, s); i >= 0 {
 			return src.build(b, in)[i], errors.Join(b.errs...)
@@ -255,9 +258,9 @@ func relative(root, path string) string {
 	return filepath.ToSlash(strings.TrimLeft(strings.TrimPrefix(path, root), string(filepath.Separator)))
 }
 
-func classFiles(p project.Project, dir string) map[string]string {
+func classFiles(w *walk.Walker, p project.Project, dir string) map[string]string {
 	files := map[string]string{}
-	project.WalkPHP(p.Path(dir), func(path string) {
+	w.PHP(p.Path(dir), func(path string) {
 		stem := strings.TrimSuffix(filepath.Base(path), phpsrc.Extension)
 		if _, seen := files[stem]; !seen {
 			files[stem] = relative(p.Dir, path)

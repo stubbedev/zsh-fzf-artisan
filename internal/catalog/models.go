@@ -59,7 +59,7 @@ func readModels(dec *cache.Decoder) []namedModel {
 
 func (b *builder) models(p project.Project) []complete.Candidate {
 	classes := map[string]modelClass{}
-	for _, file := range memoized(b, memoModels, phpsrc.WalkTree(p.Path(project.ModelsDir)).Files(), modelCodec) {
+	for _, file := range memoized(b, memoModels, b.walker.Tree(p.Path(project.ModelsDir)).Files(), modelCodec) {
 		for _, m := range file.facts {
 			classes[m.name] = m.modelClass
 		}

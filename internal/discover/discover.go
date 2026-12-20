@@ -20,6 +20,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
 )
 
 const (
@@ -51,6 +52,7 @@ type Inputs struct {
 	Packages []autoload.Package
 	Library  *phpsrc.Library
 	Memo     *cache.Memo
+	Walker   *walk.Walker
 }
 
 type discoverer struct {
@@ -78,7 +80,7 @@ func Discover(in Inputs) (Result, error) {
 	paths := slices.Clone(app)
 	for _, p := range in.Packages {
 		if laravelPackage(p) {
-			paths = append(paths, packagePaths(p.Dir)...)
+			paths = append(paths, packagePaths(in.Walker, p.Dir)...)
 		}
 	}
 	registered, gated, configErr := d.providerCommands()
@@ -142,8 +144,8 @@ func laravelPackage(p autoload.Package) bool {
 func (d *discoverer) appPaths() ([]string, error) {
 	roots, err := d.in.Project.SourceRoots()
 	var paths []string
-	for _, root := range roots {
-		project.WalkConsolePHP(root, func(path string) { paths = append(paths, path) })
+	for _, dir := range d.in.Walker.ConsoleDirs(roots) {
+		d.in.Walker.PHP(dir, func(path string) { paths = append(paths, path) })
 	}
 	paths = append(paths, d.registered()...)
 	slices.Sort(paths)
@@ -252,9 +254,9 @@ func (d *discoverer) classFiles(f *phpsrc.File, n ast.Node) []string {
 	return out
 }
 
-func packagePaths(dir string) []string {
+func packagePaths(w *walk.Walker, dir string) []string {
 	var paths []string
-	walkCommandFiles(dir, scopeSuffixed, func(path string) { paths = append(paths, path) })
+	walkCommandFiles(w, dir, scopeSuffixed, func(path string) { paths = append(paths, path) })
 	slices.Sort(paths)
 	return paths
 }
@@ -281,26 +283,15 @@ func (s scope) includes(file string) bool {
 	return s != scopeSuffixed || strings.HasSuffix(file, commandSuffix)
 }
 
-func walkCommandFiles(dir string, in scope, visit func(string)) {
-	f, err := os.Open(dir)
-	if err != nil {
-		return
-	}
-	entries, err := f.ReadDir(-1)
-	f.Close()
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		name := e.Name()
+func walkCommandFiles(w *walk.Walker, dir string, in scope, visit func(string)) {
+	for _, e := range w.List(dir) {
 		switch {
-		case e.IsDir():
-			if project.Ignored(name) || name == project.TestsDir || name == capitalTestsDir || name == stubsDir {
-				continue
+		case !e.Dir:
+			if in.includes(e.Name) {
+				visit(filepath.Join(dir, e.Name))
 			}
-			walkCommandFiles(filepath.Join(dir, name), in.enter(name), visit)
-		case e.Type().IsRegular() && project.IsPHP(name) && in.includes(name):
-			visit(filepath.Join(dir, name))
+		case e.Name != project.TestsDir && e.Name != capitalTestsDir && e.Name != stubsDir:
+			walkCommandFiles(w, filepath.Join(dir, e.Name), in.enter(e.Name), visit)
 		}
 	}
 }

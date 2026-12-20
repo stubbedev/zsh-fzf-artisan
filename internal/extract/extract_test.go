@@ -13,6 +13,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
 )
 
 const (
@@ -54,14 +55,14 @@ func caseDir(t *testing.T, name string) string {
 
 func extractCase(t *testing.T, dir string) []byte {
 	t.Helper()
-	a := autoload.New(dir, &cache.Memo{})
+	a := autoload.New(dir, os.LookupEnv, &cache.Memo{})
 	lib := phpsrc.NewLibrary(a)
 	defer lib.Close()
 	var sources []extract.Source
 	if routes := filepath.Join(dir, project.ConsoleRoutes); fileExists(routes) {
 		sources = append(sources, extract.Source{Path: routes, Command: testCommand})
 	}
-	project.WalkPHP(filepath.Join(dir, commandsDir), func(path string) {
+	walk.New(&cache.Memo{}).PHP(filepath.Join(dir, commandsDir), func(path string) {
 		sources = append(sources, extract.Source{Path: path})
 	})
 	out := extract.Extract(lib, sources).AppendEncoded(nil, testCommand)
@@ -84,7 +85,7 @@ func TestDependenciesIncludeResolvedClasses(t *testing.T) {
 			t.Parallel()
 
 			dir := caseDir(t, c[0])
-			a := autoload.New(dir, &cache.Memo{})
+			a := autoload.New(dir, os.LookupEnv, &cache.Memo{})
 			lib := phpsrc.NewLibrary(a)
 			defer lib.Close()
 			extract.Extract(lib, []extract.Source{{Path: filepath.Join(dir, c[1])}})

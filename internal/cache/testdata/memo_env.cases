@@ -1,0 +1,4 @@
+# variable in the memo context  value the memo is built under  value it is opened under
+COMPOSER             ""                 composer.other.json
+COMPOSER_VENDOR_DIR  lib/deps           ""
+COMPOSER_HOME        /home/dev/.composer  /opt/composer

@@ -1,6 +1,7 @@
 package catalog_test
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
 )
 
 const (
@@ -38,13 +40,13 @@ func inputs(t *testing.T) catalog.Inputs {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := autoload.New(dir, &cache.Memo{})
+	a := autoload.New(dir, os.LookupEnv, &cache.Memo{})
 	packages, err := a.Packages()
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := project.Project{Dir: dir, Artisan: filepath.Join(dir, project.ArtisanFile)}
-	return catalog.Inputs{Project: p, Packages: packages, Locator: a}
+	return catalog.Inputs{Project: p, Packages: packages, Locator: a, Walker: walk.New(&cache.Memo{})}
 }
 
 func build(t *testing.T) []byte {
