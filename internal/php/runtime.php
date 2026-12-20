@@ -30,8 +30,8 @@ $app = require dirname($artisan).'/bootstrap/app.php';
 $kernel = $app->make(Kernel::class);
 $kernel->bootstrap();
 
-$suggest = static function ($command, array $tokens): array {
-    $input = CompletionInput::fromTokens($tokens, count($tokens) - 1);
+$suggest = static function ($command, array $tokens, int $current): array {
+    $input = CompletionInput::fromTokens($tokens, $current);
     $input->bind($command->getDefinition());
     $suggestions = new CompletionSuggestions();
     $command->complete($input, $suggestions);
@@ -59,7 +59,8 @@ if (in_array('--values', $args, true) && class_exists(CompletionInput::class)) {
             $native = $command->getNativeDefinition();
             $placeholders = [];
             foreach ($native->getArguments() as $argument) {
-                $values = $suggest($command, ['artisan', $name, ...$placeholders, '']);
+                $tokens = ['artisan', $name, ...$placeholders];
+                $values = $suggest($command, $tokens, count($tokens));
                 if ($values) {
                     $emit(['argument', $name, $argument->getName(), $values]);
                 }
@@ -69,7 +70,7 @@ if (in_array('--values', $args, true) && class_exists(CompletionInput::class)) {
                 if (! $option->acceptValue()) {
                     continue;
                 }
-                $values = $suggest($command, ['artisan', $name, '--'.$option->getName().'=']);
+                $values = $suggest($command, ['artisan', $name, '--'.$option->getName().'='], 2);
                 if ($values) {
                     $emit(['option', $name, $option->getName(), $values]);
                 }

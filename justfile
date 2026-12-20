@@ -438,6 +438,10 @@ smoke app: build
     report=$("$bin" doctor --cwd "$app")
     echo "$report"
     has "php refresh" "from php" "$report"
+    runtime=$(grep '^runtime:' <<<"$report")
+    if [[ $runtime == *" 0 values"* || -z $runtime ]]; then
+      fail "runtime values from php" "runtime: N values, N > 0" "$report"
+    fi
     echo "warm, from php"
     check
     echo "laravel smoke ok"
