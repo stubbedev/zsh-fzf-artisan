@@ -125,9 +125,7 @@ func EncodeConsoleDirs(dirs []string) []byte {
 func CommandSources(p project.Project, c project.Composer, w *walk.Walker) Commands {
 	n := newNewest()
 	n.file(p.Artisan)
-	n.file(c.Manifest)
-	n.file(c.Lock)
-	for _, path := range autoload.GeneratedPaths(c.Vendor) {
+	for _, path := range AutoloadSources(c) {
 		n.file(path)
 	}
 	for _, rel := range commandFiles {
@@ -183,5 +181,7 @@ func gitHeadTime(dir string) (time.Time, bool) {
 }
 
 func AutoloadSources(c project.Composer) []string {
-	return append([]string{c.Manifest, c.Lock}, autoload.GeneratedPaths(c.Vendor)...)
+	out := make([]string, 0, len(c.Inputs)+2)
+	out = append(out, c.Lock, autoload.InstalledPath(c.Vendor))
+	return append(out, c.Inputs...)
 }

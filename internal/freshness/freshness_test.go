@@ -22,7 +22,9 @@ const (
 	commandSourceCases = "command_sources.cases"
 	configSourceCases  = "config_sources.cases"
 	layoutCases        = "layouts.cases"
-	layoutFields       = 7
+	layoutFields       = 8
+	manifestVariable   = "LAYOUT_MANIFEST"
+	manifestReferenced = "sub/composer.json"
 	layoutsFixture     = "layouts"
 	composerDir        = "composer"
 	installedJSON      = "installed.json"
@@ -153,7 +155,7 @@ func TestSourcesFollowTheComposerLayout(t *testing.T) {
 		if err := os.CopyFS(dir, os.DirFS(filepath.Join(casefile.Dir, layoutsFixture, c[0]))); err != nil {
 			t.Fatal(err)
 		}
-		env := map[string]string{project.EnvManifest: c[1], autoload.EnvVendorDir: c[2], autoload.EnvComposerHome: c[3]}
+		env := map[string]string{project.EnvManifest: c[1], autoload.EnvVendorDir: c[2], autoload.EnvComposerHome: c[3], manifestVariable: manifestReferenced}
 		lookupEnv := func(name string) (string, bool) {
 			v := env[name]
 			return v, v != token.TextNone
@@ -166,7 +168,11 @@ func TestSourcesFollowTheComposerLayout(t *testing.T) {
 			}
 		}
 		autoloads := freshness.AutoloadSources(layout)
-		for _, path := range []string{layout.Manifest, layout.Lock} {
+		watched := []string{layout.Manifest, layout.Lock}
+		if c[7] != token.TextNone {
+			watched = append(watched, filepath.Join(dir, filepath.FromSlash(c[7])))
+		}
+		for _, path := range watched {
 			if !slices.Contains(autoloads, path) {
 				t.Errorf(errAutoload, c, autoloads, path)
 			}
@@ -200,6 +206,18 @@ func TestSourcesFollowTheComposerLayout(t *testing.T) {
 		}
 		if after := freshness.CatalogSources(p, layout, uncached()); !after.After(catalogBefore) {
 			t.Errorf(errUnseen, c, installed, sourcesCatalog)
+		}
+		if c[7] == token.TextNone {
+			continue
+		}
+		global := filepath.Join(dir, filepath.FromSlash(c[7]))
+		before := freshness.CommandSources(p, layout, uncached()).Newest
+		later := before.Add(time.Minute)
+		if err := os.Chtimes(global, later, later); err != nil {
+			t.Fatal(err)
+		}
+		if after := freshness.CommandSources(p, layout, uncached()).Newest; !after.After(before) {
+			t.Errorf(errUnseen, c, global, sourcesCommands)
 		}
 	}
 }

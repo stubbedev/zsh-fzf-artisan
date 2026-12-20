@@ -1,9 +1,11 @@
-# fixture under layouts  COMPOSER  COMPOSER_VENDOR_DIR  COMPOSER_HOME, relative to the project ("" when unset)  manifest  lock file  vendor dir
-plain       ""                 ""           ""     composer.json      composer.lock      vendor
-plain       composer-dev.json  ""           ""     composer-dev.json  composer-dev.lock  dev-vendor
-plain       manifest           ""           ""     manifest           manifest.lock      vendor
-plain       ""                 ""           home   composer.json      composer.lock      global-vendor
-plain       composer-dev.json  ""           home   composer-dev.json  composer-dev.lock  dev-vendor
-plain       ""                 third/party  home   composer.json      composer.lock      third/party
-configured  ""                 ""           home   composer.json      composer.lock      lib/deps
-configured  ""                 third/party  ""     composer.json      composer.lock      third/party
+# fixture under layouts  COMPOSER  COMPOSER_VENDOR_DIR  COMPOSER_HOME, relative to the project ("" when unset)  manifest  lock file  vendor dir  global config watched ("" when Composer does not consult it)
+plain       ""                 ""           ""     composer.json      composer.lock      vendor  ""
+plain       composer-dev.json  ""           ""     composer-dev.json  composer-dev.lock  dev-vendor  ""
+plain       manifest           ""           ""     manifest           manifest.lock      vendor  ""
+plain       ""                 ""           home   composer.json      composer.lock      global-vendor  home/config.json
+plain       composer-dev.json  ""           home   composer-dev.json  composer-dev.lock  dev-vendor  ""
+plain       ""                 third/party  home   composer.json      composer.lock      third/party  ""
+configured  ""                 ""           home   composer.json      composer.lock      lib/deps  ""
+configured  ""                 third/party  ""     composer.json      composer.lock      third/party  ""
+nested      sub/composer.json  ""           ""     sub/composer.json  sub/composer.lock  sub/deps  ""
+nested      $LAYOUT_MANIFEST   ""           ""     sub/composer.json  sub/composer.lock  sub/deps  ""

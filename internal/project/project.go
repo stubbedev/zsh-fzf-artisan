@@ -21,8 +21,7 @@ const (
 	AppDir             = "app"
 	Manifest           = "composer.json"
 	EnvManifest        = "COMPOSER"
-	manifestExtension  = ".json"
-	lockExtension      = ".lock"
+	defaultLock        = "composer.lock"
 	ConsoleRoutes      = "routes/console.php"
 	VendorDir          = "vendor"
 	ConfigDir          = "config"
@@ -87,22 +86,19 @@ type Composer struct {
 	Manifest string
 	Lock     string
 	Vendor   string
+	Inputs   []string
 	psr4     map[string][]string
 }
 
 func (p Project) Composer(lookupEnv func(string) (string, bool)) (Composer, error) {
-	name := Manifest
-	if v, ok := lookupEnv(EnvManifest); ok && v != token.TextNone {
-		name = filepath.Base(v)
-	}
 	layout, err := composer.Locate(composer.Host{FS: hostfs.OS(), LookupEnv: lookupEnv}, p.Dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return composerAt(p.Dir, name, p.Path(VendorDir)), nil
+		return p.withoutManifest(), nil
 	case err != nil:
-		return composerAt(p.Dir, name, p.Path(VendorDir)), fmt.Errorf(errLocate, p.Dir, err)
+		return p.withoutManifest(), fmt.Errorf(errLocate, p.Dir, err)
 	}
-	c := composerAt(layout.Dir, name, layout.VendorDir)
+	c := Composer{Dir: layout.Dir, Manifest: layout.Manifest, Lock: layout.Lock(), Vendor: layout.VendorDir, Inputs: layout.Inputs()}
 	c.psr4, err = readPSR4(c.Manifest)
 	if err != nil {
 		return c, fmt.Errorf(errManifest, c.Manifest, err)
@@ -110,12 +106,9 @@ func (p Project) Composer(lookupEnv func(string) (string, bool)) (Composer, erro
 	return c, nil
 }
 
-func composerAt(dir, manifest, vendor string) Composer {
-	lock := manifest + lockExtension
-	if stem, ok := strings.CutSuffix(manifest, manifestExtension); ok {
-		lock = stem + lockExtension
-	}
-	return Composer{Dir: dir, Manifest: filepath.Join(dir, manifest), Lock: filepath.Join(dir, lock), Vendor: vendor}
+func (p Project) withoutManifest() Composer {
+	manifest := p.Path(Manifest)
+	return Composer{Dir: p.Dir, Manifest: manifest, Lock: p.Path(defaultLock), Vendor: p.Path(VendorDir), Inputs: []string{manifest}}
 }
 
 type manifestPSR4 struct {
