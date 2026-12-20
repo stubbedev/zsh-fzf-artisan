@@ -1,0 +1,6 @@
+# words (space-separated)  the words after MapValues upper-cases each value
+"test tests/a.php"                  "TEST TESTS/A.PHP"
+"-v --path=db/x --step 2"           "-v --path=DB/X --step 2"
+"-p=x -n"                           "-p=X -n"
+"run -- -x --y=z"                   "RUN -- -X --Y=Z"
+"-- -- a"                           "-- -- A"

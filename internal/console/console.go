@@ -122,3 +122,22 @@ func Kebab(s string) string {
 	}
 	return b.String()
 }
+
+func MapValues(words []string, f func(string) string) []string {
+	out := make([]string, len(words))
+	options := true
+	for i, w := range words {
+		switch {
+		case options && w == EndOfOptions:
+			out[i], options = w, false
+		case options && strings.HasPrefix(w, ShortcutPrefix):
+			out[i] = w
+			if name, value, ok := strings.Cut(w, ValueSeparator); ok {
+				out[i] = name + ValueSeparator + f(value)
+			}
+		default:
+			out[i] = f(w)
+		}
+	}
+	return out
+}

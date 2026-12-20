@@ -138,6 +138,9 @@ test-fish: build
     output_is "artisan runs ARTISAN_PHP_COMMAND in the project with every word kept" \
         (string join \n -- $proj -n artisan 'a b' '' --x=1 | string collect) \
         (ARTISAN_PHP_COMMAND=(string escape -- $shims/bin/argv)' -n' artisan 'a b' '' --x=1 2>&1 | string collect)
+    output_is "artisan passes paths typed in a subdirectory relative to the project" \
+        (string join \n -- $proj artisan app/Console/Commands --path=database/migrations Console | string collect) \
+        (ARTISAN_PHP_COMMAND=(string escape -- $shims/bin/argv) artisan Console/Commands --path=../database/migrations Console 2>&1 | string collect)
     popd
     output_is "artisan keeps stdin" piped (echo piped | ARTISAN_PHP_COMMAND='sh -c cat stdin' artisan 2>&1 | string collect)
     set -a __artisan_warmed $sail
@@ -150,7 +153,7 @@ test-fish: build
     function __artisan_bin
         echo {{quote(shim_fixture / "bin" / "old-artisan-comp")}}
     end
-    output_is "a binary without argv falls back to host php, silently" (cat $listing | string collect) (artisan 2>&1 | string collect)
+    output_is "a binary without invocation falls back to host php, silently" (cat $listing | string collect) (artisan 2>&1 | string collect)
     functions -e __artisan_bin
     functions -c __artisan_bin_current __artisan_bin
     set -l unresolved (ARTISAN_PHP_COMMAND="'unclosed" artisan 2>&1 | string collect)
@@ -351,12 +354,15 @@ test-zsh: build
     assert_output "artisan runs ARTISAN_PHP_COMMAND in the project with every word kept" \
       "$PROJ"$'\n'-n$'\n'artisan$'\n''a b'$'\n'$'\n'--x=1 \
       "$(builtin cd -q app && ARTISAN_PHP_COMMAND="${(q)SHIMS}/bin/argv -n" artisan 'a b' '' --x=1 2>&1)"
+    assert_output "artisan passes paths typed in a subdirectory relative to the project" \
+      "$PROJ"$'\n'artisan$'\n'app/Console/Commands$'\n'--path=database/migrations$'\n'Console \
+      "$(builtin cd -q app && ARTISAN_PHP_COMMAND="${(q)SHIMS}/bin/argv" artisan Console/Commands --path=../database/migrations Console 2>&1)"
     assert_output "artisan keeps stdin" piped \
       "$(print -r -- piped | ARTISAN_PHP_COMMAND='sh -c cat stdin' artisan 2>&1)"
     assert_output "artisan runs through Sail without host php" \
       sail$'\n'"$SAIL"$'\n'php$'\n'artisan$'\n'--version \
       "$(builtin cd -q $SAIL/vendor && _ARTISAN_PHP_BIN= PATH=$SHIMS/sail-path:${(j.:.)nophp} artisan --version 2>&1)"
-    assert_output "a binary without argv falls back to host php, silently" \
+    assert_output "a binary without invocation falls back to host php, silently" \
       "$(<$SHIMS/list.json)" "$(_ARTISAN_COMP_BIN=$SHIMS/bin/old-artisan-comp artisan 2>&1)"
     unresolved=$(ARTISAN_PHP_COMMAND="'unclosed" artisan 2>&1)
     assert_output "an unresolvable command fails with its status" 1 $?

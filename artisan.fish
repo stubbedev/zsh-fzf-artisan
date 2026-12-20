@@ -85,15 +85,15 @@ function artisan --description 'Laravel artisan from anywhere in the project'
     end
     set -l bin (__artisan_bin)
     if test -n "$bin"
-        set -l run ($bin argv --cwd $PWD 2>/dev/null | string split0)
+        set -l run ($bin invocation --cwd $PWD -- $argv 2>/dev/null | string split0)
         set -l st $pipestatus[1]
         switch $st
             case 0
-                /bin/sh -c 'cd -- "$1" && shift && exec "$@"' artisan $run $argv
+                /bin/sh -c 'cd -- "$1" && shift && exec "$@"' artisan $run
                 return $status
             case 2
             case '*'
-                $bin argv --cwd $PWD >/dev/null
+                $bin invocation --cwd $PWD -- $argv >/dev/null
                 return $st
         end
     end

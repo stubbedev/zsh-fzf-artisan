@@ -58,13 +58,21 @@ type Project struct {
 	Artisan string
 }
 
-func Find(cwd string) (Project, error) {
+func Resolve(cwd string) (string, error) {
 	dir, err := filepath.Abs(cwd)
 	if err == nil {
 		dir, err = filepath.EvalSymlinks(dir)
 	}
 	if err != nil {
-		return Project{}, fmt.Errorf(errResolve, cwd, err)
+		return token.TextNone, fmt.Errorf(errResolve, cwd, err)
+	}
+	return dir, nil
+}
+
+func Find(cwd string) (Project, error) {
+	dir, err := Resolve(cwd)
+	if err != nil {
+		return Project{}, err
 	}
 	for {
 		candidate := filepath.Join(dir, ArtisanFile)
@@ -80,6 +88,21 @@ func Find(cwd string) (Project, error) {
 }
 
 func (p Project) Path(rel string) string { return filepath.Join(p.Dir, filepath.FromSlash(rel)) }
+
+func (p Project) RootRelative(dir, word string, exists func(string) bool) string {
+	if dir == p.Dir || filepath.IsAbs(word) || !strings.ContainsRune(word, filepath.Separator) && filepath.Ext(word) == token.TextNone {
+		return word
+	}
+	path := filepath.Join(dir, word)
+	if !exists(path) {
+		return word
+	}
+	rel, err := filepath.Rel(p.Dir, path)
+	if err != nil {
+		return word
+	}
+	return rel
+}
 
 type Composer struct {
 	Dir      string

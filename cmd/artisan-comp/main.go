@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,23 +20,24 @@ import (
 	artisan "github.com/stubbedev/zsh-fzf-artisan"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/engine"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
 const (
-	usage = "usage: artisan-comp complete|describe|doctor|argv|version --cwd DIR [--current N] [-- WORDS...]"
+	usage = "usage: artisan-comp complete|describe|doctor|invocation|version --cwd DIR [--current N] [-- WORDS...]"
 
-	commandArgv    = "argv"
-	wordTerminator = byte(0)
+	commandInvocation = "invocation"
+	wordTerminator    = byte(0)
 
 	exitUsage = 2
 
-	errFlagValue = "%w: %s needs a value"
-	errCurrent   = "%w: %s %q is not a number: %v"
-	errMatch     = "reading %s: %v\n"
-	errArgv      = "writing the artisan command line of %s: %w"
+	errFlagValue  = "%w: %s needs a value"
+	errCurrent    = "%w: %s %q is not a number: %v"
+	errMatch      = "reading %s: %v\n"
+	errInvocation = "writing the artisan command line of %s: %w"
 
 	nativeOne  = "1"
 	nativeTrue = token.TextTrue
@@ -107,8 +109,8 @@ func run(args []string) int {
 		}
 	}
 	phpEnv := php.Env{LookupEnv: os.LookupEnv, LookPath: exec.LookPath}
-	if inv.command == commandArgv {
-		return report(writeArgv(phpEnv, inv.cwd, os.Stdout))
+	if inv.command == commandInvocation {
+		return report(writeInvocation(phpEnv, inv.cwd, inv.words, os.Stdout))
 	}
 	dir, err := cache.Resolve(os.LookupEnv)
 	if err != nil {
@@ -151,8 +153,12 @@ func run(args []string) int {
 	return 0
 }
 
-func writeArgv(env php.Env, cwd string, w io.Writer) error {
-	p, err := project.Find(cwd)
+func writeInvocation(env php.Env, cwd string, args []string, w io.Writer) error {
+	dir, err := project.Resolve(cwd)
+	if err != nil {
+		return err
+	}
+	p, err := project.Find(dir)
 	if err != nil {
 		return err
 	}
@@ -160,14 +166,20 @@ func writeArgv(env php.Env, cwd string, w io.Writer) error {
 	if err != nil {
 		return err
 	}
+	args = console.MapValues(args, func(word string) string { return p.RootRelative(dir, word, exists) })
 	var out []byte
-	for _, word := range append([]string{p.Dir}, r.Exec.Argv(p.Dir)...) {
+	for _, word := range slices.Concat([]string{p.Dir}, r.Exec.Argv(p.Dir), args) {
 		out = append(append(out, word...), wordTerminator)
 	}
 	if _, err := w.Write(out); err != nil {
-		return fmt.Errorf(errArgv, p.Dir, err)
+		return fmt.Errorf(errInvocation, p.Dir, err)
 	}
 	return nil
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 func filter() complete.Filter {

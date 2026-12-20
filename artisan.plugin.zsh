@@ -261,15 +261,15 @@ function _artisan_run() {
   shift
   if [[ -n "$_ARTISAN_COMP_BIN" ]] || _artisan_locate_binary; then
     local out
-    out=$("$_ARTISAN_COMP_BIN" argv --cwd "$PWD" 2>/dev/null)
+    out=$("$_ARTISAN_COMP_BIN" invocation --cwd "$PWD" -- "$@" 2>/dev/null)
     local st=$?
     if (( st == 0 )); then
       local -a run=("${(@0)${out%$'\0'}}")
-      ( builtin cd -q -- "$run[1]" && exec "${(@)run[2,-1]}" "$@" )
+      ( builtin cd -q -- "$run[1]" && exec "${(@)run[2,-1]}" )
       return
     fi
     if (( st != 2 )); then
-      "$_ARTISAN_COMP_BIN" argv --cwd "$PWD" >/dev/null
+      "$_ARTISAN_COMP_BIN" invocation --cwd "$PWD" -- "$@" >/dev/null
       return $st
     fi
   fi

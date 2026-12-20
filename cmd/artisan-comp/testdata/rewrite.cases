@@ -1,0 +1,11 @@
+# directory relative to the project  argument  argument as the project root sees it
+app          Models/User.php             app/Models/User.php
+app          ../tests/Unit/FooTest.php   tests/Unit/FooTest.php
+app          --path=Models/User.php      --path=app/Models/User.php
+app/Models   User.php                    app/Models/User.php
+app/Models   .                           app/Models
+app          Models/Missing.php          Models/Missing.php
+app          Models                      Models
+app          --path                      --path
+.            tests/Unit                  tests/Unit
+.            ./tests/Unit/               ./tests/Unit/

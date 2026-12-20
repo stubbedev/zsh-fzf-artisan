@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
@@ -20,6 +21,8 @@ const (
 	ownOptionsFixture = "own_options.json"
 	sharedCases       = "shared_options.json"
 	extendFixture     = "extend.json"
+	mapValuesCases    = "map_values.cases"
+	mapValuesFields   = 2
 
 	errDecodeList    = "DecodeList:\n%+v\nwant:\n%+v"
 	errRoundTrip     = "Decode(Encode):\n%+v\nwant:\n%+v"
@@ -34,6 +37,7 @@ const (
 	errExtend        = "Extend = %+v, want %+v"
 	errExtendMutate  = "Extend modified its arguments: %+v, %+v"
 	errOptionsCodec  = "DecodeOptions(EncodeOptions) = %+v, want %+v"
+	errMapValues     = "MapValues(%q) = %q, want %q"
 )
 
 type sharedCase struct {
@@ -162,5 +166,16 @@ func TestOptionsCodecRoundTrip(t *testing.T) {
 	want := casefile.JSON[extendCase](t, extendFixture).More
 	if got := console.DecodeOptions(console.EncodeOptions(want)); !reflect.DeepEqual(got, want) {
 		t.Errorf(errOptionsCodec, got, want)
+	}
+}
+
+func TestMapValuesLeavesOptionNamesAlone(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range casefile.Fixed(t, mapValuesCases, mapValuesFields) {
+		words, want := strings.Fields(c[0]), strings.Fields(c[1])
+		if got := console.MapValues(words, strings.ToUpper); !slices.Equal(got, want) {
+			t.Errorf(errMapValues, words, got, want)
+		}
 	}
 }
