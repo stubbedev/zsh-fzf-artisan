@@ -19,6 +19,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv/hostenvtest"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/tempdir"
 )
 
 const (
@@ -175,10 +176,7 @@ func TestExecRunsInTheProjectWithTheArtisanPathOfItsRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := tempdir.Resolved(t)
 	p := project.Project{Dir: dir}
 	local := php.Exec{Binary: script}
 	out, err := local.Artisan(t.Context(), p, listArg)
@@ -201,10 +199,7 @@ func TestCommandLineRunsPHPWithErrorsOnStderr(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := tempdir.Resolved(t)
 	line := strings.ReplaceAll(casefile.Strings(t, commandLine)[0], scriptMarker, php.Join([]string{script}))
 	env := php.Env{
 		Vars:     hostenvtest.Isolated(t, map[string]string{php.EnvCommand: line}),

@@ -15,6 +15,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv/hostenvtest"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/tempdir"
 )
 
 const (
@@ -59,10 +60,7 @@ func invocationEnv(t *testing.T, command string) php.Env {
 
 func invocationProject(t *testing.T) (string, string) {
 	t.Helper()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := tempdir.Resolved(t)
 	if err := os.WriteFile(filepath.Join(dir, project.ArtisanFile), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}

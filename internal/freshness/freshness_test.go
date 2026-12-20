@@ -17,6 +17,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv/hostenvtest"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/tempdir"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
 )
 
@@ -156,7 +157,7 @@ func TestSourcesFollowTheComposerLayout(t *testing.T) {
 	t.Parallel()
 
 	for _, c := range casefile.Fixed(t, layoutCases, layoutFields) {
-		dir := t.TempDir()
+		dir := tempdir.Resolved(t)
 		if err := os.CopyFS(dir, os.DirFS(filepath.Join(casefile.Dir, layoutsFixture, c[0]))); err != nil {
 			t.Fatal(err)
 		}
