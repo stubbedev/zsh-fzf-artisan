@@ -2,6 +2,7 @@ package discover
 
 import (
 	"maps"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -23,8 +24,15 @@ const (
 	methodSetDefault     = "setdefault"
 
 	fnClassUses = "class_uses_recursive"
+	fnTap       = "tap"
+	fnApp       = "app"
 
-	paramObject = "object"
+	methodGetNamespace = "getnamespace"
+	propLaravel        = "laravel"
+
+	paramObject   = "object"
+	paramValue    = "value"
+	paramCallback = "callback"
 
 	keySeparator = "\x00"
 
@@ -65,15 +73,21 @@ type traitHit struct {
 
 type traitCache map[string]traitHit
 
+type codebase struct {
+	lib       *phpsrc.Library
+	traits    traitCache
+	namespace field[string]
+}
+
 type evaluator struct {
-	lib        *phpsrc.Library
-	cache      traitCache
+	code       codebase
 	levels     []level
 	own        int
 	types      map[string]bool
 	traits     map[string]bool
 	def        *definition
 	active     map[string]bool
+	resolving  map[string]bool
 	configured bool
 }
 
@@ -84,8 +98,15 @@ type frame struct {
 	depth int
 }
 
-func evaluate(lib *phpsrc.Library, cache traitCache, levels []level, own int, def *definition) {
-	e := &evaluator{lib: lib, cache: cache, levels: levels, own: own, types: map[string]bool{}, traits: map[string]bool{}, def: def, active: map[string]bool{}}
+func newEvaluator(code codebase, levels []level, own int, def *definition) *evaluator {
+	return &evaluator{
+		code: code, levels: levels, own: own, def: def,
+		types: map[string]bool{}, traits: map[string]bool{}, active: map[string]bool{}, resolving: map[string]bool{},
+	}
+}
+
+func evaluate(code codebase, levels []level, own int, def *definition) {
+	e := newEvaluator(code, levels, own, def)
 	for _, l := range levels {
 		e.addType(l.class.Name)
 		for _, i := range l.class.Implements {
@@ -147,7 +168,7 @@ func (e *evaluator) addInterface(fqn string) {
 		return
 	}
 	e.types[key] = true
-	if _, c, ok := e.lib.Class(fqn); ok {
+	if _, c, ok := e.code.lib.Class(fqn); ok {
 		for _, parent := range c.Implements {
 			e.addInterface(parent)
 		}
@@ -160,7 +181,7 @@ func (e *evaluator) addTrait(fqn string) {
 		return
 	}
 	e.traits[key] = true
-	if _, c, ok := e.lib.Class(fqn); ok {
+	if _, c, ok := e.code.lib.Class(fqn); ok {
 		for _, t := range c.Traits {
 			e.addTrait(t)
 		}
@@ -184,11 +205,11 @@ func (e *evaluator) find(from int, name string) (int, *phpsrc.File, ast.Method, 
 
 func (e *evaluator) traitMethod(trait, name string, depth int) traitHit {
 	key := strings.ToLower(trait) + keySeparator + strings.ToLower(name)
-	if hit, ok := e.cache[key]; ok {
+	if hit, ok := e.code.traits[key]; ok {
 		return hit
 	}
 	var hit traitHit
-	if f, c, ok := e.lib.Class(trait); ok && depth < maxLineage {
+	if f, c, ok := e.code.lib.Class(trait); ok && depth < maxLineage {
 		if m, ok := f.Method(c, name); ok {
 			hit = traitHit{f, m, true}
 		} else {
@@ -199,7 +220,7 @@ func (e *evaluator) traitMethod(trait, name string, depth int) traitHit {
 			}
 		}
 	}
-	e.cache[key] = hit
+	e.code.traits[key] = hit
 	return hit
 }
 
@@ -236,17 +257,63 @@ func (e *evaluator) walk(fr frame, n ast.Node) {
 	case ast.KindForeach:
 		e.foreach(fr, ast.Narrow[ast.Foreach](n))
 		return
-	case ast.KindNew:
-		e.newExpr(fr, ast.Narrow[ast.New](n))
-		return
 	}
 	ast.Children(n, func(c ast.Node) { e.walk(fr, c) })
 	switch n.Kind() {
+	case ast.KindAssign:
+		e.assign(fr, ast.Narrow[ast.Assign](n))
+	case ast.KindNew:
+		e.newExpr(fr, ast.Narrow[ast.New](n))
+	case ast.KindCall:
+		e.functionCall(fr, ast.Narrow[ast.Call](n))
 	case ast.KindMethodCall:
 		e.methodCall(fr, ast.Narrow[ast.MethodCall](n))
 	case ast.KindStaticCall:
 		e.staticCall(fr, ast.Narrow[ast.StaticCall](n))
 	}
+}
+
+func (e *evaluator) assign(fr frame, a ast.Assign) {
+	if name := fr.f.Variable(a.Target()); name != token.TextNone && a.Op() == token.Equals {
+		fr.binds[name] = value{fr.f, a.Value()}
+	}
+}
+
+func (e *evaluator) functionCall(fr frame, call ast.Call) {
+	f := fr.f
+	if f.Function(call) == fnTap {
+		e.invoke(fr, f.Arg(call.Args(), 1, paramCallback), value{f, f.Arg(call.Args(), 0, paramValue)})
+	}
+}
+
+func (e *evaluator) invoke(fr frame, fn ast.Expr, args ...value) {
+	inner := fr
+	var params ast.Nodes[ast.Param]
+	var body ast.Node
+	switch fn.Kind() {
+	case ast.KindClosure:
+		c := ast.Narrow[ast.Closure](fn)
+		params, body = c.Params(), c.Body().Node()
+		inner.binds = map[string]value{}
+		for _, u := range c.Uses().All() {
+			name := fr.f.Text(u.Var().Node())
+			if v, ok := fr.binds[name]; ok {
+				inner.binds[name] = v
+			}
+		}
+	case ast.KindArrowFunction:
+		a := ast.Narrow[ast.ArrowFunction](fn)
+		params, body = a.Params(), a.Body().Node()
+		inner.binds = maps.Clone(fr.binds)
+	default:
+		return
+	}
+	for i, p := range params.All() {
+		if i < len(args) {
+			inner.binds[fr.f.Text(p.Var().Node())] = args[i]
+		}
+	}
+	e.walk(inner, body)
 }
 
 func (e *evaluator) ifStmt(fr frame, s ast.If) {
@@ -480,6 +547,9 @@ func (e *evaluator) deref(fr frame, v value) value {
 
 func (e *evaluator) property(name string) (value, bool) {
 	for _, l := range e.levels {
+		if x, ok := constructed(l.file, l.class, name); ok {
+			return value{l.file, x}, true
+		}
 		if x, ok := l.file.Property(l.class, name); ok {
 			return value{l.file, x}, true
 		}
@@ -487,7 +557,51 @@ func (e *evaluator) property(name string) (value, bool) {
 	return value{}, false
 }
 
+func constructed(f *phpsrc.File, c phpsrc.ClassLike, name string) (ast.Expr, bool) {
+	m, ok := f.Method(c, phpsrc.Constructor)
+	if !ok || m.Body().IsNil() {
+		return ast.Expr{}, false
+	}
+	var found ast.Expr
+	assigned := false
+	for _, s := range m.Body().Stmts().All() {
+		stmt, ok := ast.As[ast.ExprStmt](s)
+		if !ok {
+			continue
+		}
+		a, ok := ast.As[ast.Assign](stmt.Expr())
+		if !ok || a.Op() != token.Equals {
+			continue
+		}
+		fetch, ok := ast.As[ast.PropertyFetch](a.Target())
+		if !ok || !f.IsThis(fetch.Object()) || f.Identifier(fetch.Name()) != name {
+			continue
+		}
+		found, assigned = a.Value(), !readsLocals(f, a.Value())
+	}
+	return found, assigned
+}
+
+func readsLocals(f *phpsrc.File, x ast.Expr) bool {
+	reads := false
+	ast.Walk(x, func(n ast.Node) bool {
+		if v, ok := ast.As[ast.Variable](n); ok && !f.IsThis(v.Expr()) {
+			reads = true
+		}
+		return !reads
+	})
+	return reads
+}
+
 func (e *evaluator) text(fr frame, v value) (string, bool) {
+	if v.e.Kind() == ast.KindVariable {
+		name := v.f.Text(v.e.Node())
+		if e.resolving[name] {
+			return token.TextNone, false
+		}
+		e.resolving[name] = true
+		defer delete(e.resolving, name)
+	}
 	v = e.deref(fr, v)
 	if v.e.IsNil() {
 		return token.TextNone, false
@@ -518,11 +632,20 @@ func (e *evaluator) text(fr frame, v value) (string, bool) {
 		l, lok := e.text(fr, value{v.f, bin.Left()})
 		r, rok := e.text(fr, value{v.f, bin.Right()})
 		return l + r, lok && rok
+	case ast.KindMagicConst:
+		if ast.Narrow[ast.MagicConst](v.e).Token() == token.DirConst {
+			return filepath.Dir(v.f.Path), true
+		}
 	case ast.KindClassConstFetch:
 		fetch := ast.Narrow[ast.ClassConstFetch](v.e)
 		if v.f.Identifier(fetch.Name()) == phpsrc.ClassKeyword {
 			name := v.f.Class(fetch.Class())
 			return name, !phpsrc.IsRelativeClass(name)
+		}
+	case ast.KindMethodCall:
+		call := ast.Narrow[ast.MethodCall](v.e)
+		if strings.ToLower(v.f.Identifier(call.Name())) == methodGetNamespace && isApplication(v.f, call.Object()) {
+			return e.code.namespace.value, e.code.namespace.set
 		}
 	case ast.KindCall:
 		call := ast.Narrow[ast.Call](v.e)
@@ -552,4 +675,16 @@ var stringFunctions = map[string]func(string) string{
 		}
 		return strings.ToLower(s[:1]) + s[1:]
 	},
+}
+
+func isApplication(f *phpsrc.File, x ast.Expr) bool {
+	switch x.Kind() {
+	case ast.KindCall:
+		call := ast.Narrow[ast.Call](x)
+		return f.Function(call) == fnApp && len(phpsrc.Args(call.Args())) == 0
+	case ast.KindPropertyFetch:
+		fetch := ast.Narrow[ast.PropertyFetch](x)
+		return f.IsThis(fetch.Object()) && f.Identifier(fetch.Name()) == propLaravel
+	}
+	return false
 }

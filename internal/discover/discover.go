@@ -40,6 +40,7 @@ const (
 var bases = []string{laravelCommand, symfonyCommand}
 
 type Result struct {
+	Globals  []console.Option
 	Commands []console.Command
 	Sources  map[string][]extract.Source
 }
@@ -53,12 +54,16 @@ type Inputs struct {
 type discoverer struct {
 	in     Inputs
 	seen   map[string]bool
-	traits traitCache
+	code   codebase
 	result Result
 }
 
 func Discover(in Inputs) (Result, error) {
-	d := &discoverer{in: in, seen: map[string]bool{}, traits: traitCache{}, result: Result{Sources: map[string][]extract.Source{}}}
+	d := &discoverer{in: in, seen: map[string]bool{}, code: codebase{lib: in.Library, traits: traitCache{}}, result: Result{Sources: map[string][]extract.Source{}}}
+	namespace, hasNamespace, namespaceErr := in.Project.Namespace()
+	d.code.namespace.offer(namespace, hasNamespace)
+	globals, globalsErr := d.globals()
+	d.result.Globals = globals
 	app, rootsErr := d.appPaths()
 	paths := slices.Clone(app)
 	for _, p := range in.Packages {
@@ -66,11 +71,12 @@ func Discover(in Inputs) (Result, error) {
 			paths = append(paths, packagePaths(p.Dir)...)
 		}
 	}
-	paths = append(paths, d.providerCommands()...)
+	registered, gated, configErr := d.providerCommands()
+	paths = append(paths, registered...)
 	slices.Sort(paths[len(app):])
-	paths = append(paths[:len(app)], slices.Compact(paths[len(app):])...)
+	paths = append(paths[:len(app)], slices.DeleteFunc(slices.Compact(paths[len(app):]), func(p string) bool { return gated[p] })...)
 	files, err := parseCandidates(paths)
-	err = errors.Join(rootsErr, err)
+	err = errors.Join(namespaceErr, globalsErr, rootsErr, configErr, err)
 	for i, f := range files {
 		if i == len(app) {
 			d.closures()
@@ -143,29 +149,81 @@ func (d *discoverer) registered() []string {
 	return out
 }
 
-func (d *discoverer) providerCommands() []string {
-	var out []string
+func (d *discoverer) providerCommands() ([]string, map[string]bool, error) {
+	conf, err := projectConfiguration(d.in.Project, d.in.Library)
+	var providers []*phpsrc.File
 	for _, p := range d.in.Packages {
 		for _, provider := range p.Providers {
 			path := d.in.Library.Locate(provider)
 			if path == token.TextNone {
 				continue
 			}
-			f, err := d.in.Library.Open(path)
-			if err != nil {
-				continue
+			if f, err := d.in.Library.Open(path); err == nil {
+				providers = append(providers, f)
 			}
-			ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
-				call, ok := ast.As[ast.MethodCall](n)
-				if !ok || !strings.EqualFold(f.Identifier(call.Name()), registerCommands) {
-					return true
-				}
-				out = append(out, d.classFiles(f, call.Args().Node())...)
-				return false
-			})
 		}
 	}
-	return out
+	for _, f := range providers {
+		d.configMerges(conf, f)
+	}
+	var registered []string
+	live, dead := map[string]bool{}, map[string]bool{}
+	for _, f := range providers {
+		d.registrations(conf, f, f.Tree.Program().Node(), true, func(paths []string, reachable bool) {
+			for _, path := range paths {
+				if reachable {
+					live[path] = true
+					registered = append(registered, path)
+				} else {
+					dead[path] = true
+				}
+			}
+		})
+	}
+	for path := range live {
+		delete(dead, path)
+	}
+	return registered, dead, err
+}
+
+func (d *discoverer) configMerges(conf *configuration, f *phpsrc.File) {
+	e := newEvaluator(d.code, nil, 0, &definition{})
+	fr := frame{f: f, binds: map[string]value{}}
+	ast.Walk(f.Tree.Program().Node(), func(n ast.Node) bool {
+		if call, ok := ast.As[ast.MethodCall](n); ok {
+			conf.merge(e, fr, call)
+		}
+		return true
+	})
+}
+
+func (d *discoverer) registrations(conf *configuration, f *phpsrc.File, n ast.Node, reachable bool, add func([]string, bool)) {
+	if n.IsNil() {
+		return
+	}
+	switch n.Kind() {
+	case ast.KindIf:
+		s := ast.Narrow[ast.If](n)
+		taken := false
+		visit := func(cond ast.Expr, body ast.Stmt) {
+			t := conf.cond(f, cond)
+			d.registrations(conf, f, body.Node(), reachable && !taken && t != no, add)
+			taken = taken || t == yes
+		}
+		visit(s.Cond(), s.Then())
+		for _, ei := range s.ElseIfs().All() {
+			visit(ei.Cond(), ei.Body())
+		}
+		d.registrations(conf, f, s.Else().Node(), reachable && !taken, add)
+		return
+	case ast.KindMethodCall:
+		call := ast.Narrow[ast.MethodCall](n)
+		if strings.EqualFold(f.Identifier(call.Name()), registerCommands) {
+			add(d.classFiles(f, call.Args().Node()), reachable)
+			return
+		}
+	}
+	ast.Children(n, func(c ast.Node) { d.registrations(conf, f, c, reachable, add) })
 }
 
 func (d *discoverer) classFiles(f *phpsrc.File, n ast.Node) []string {
@@ -250,7 +308,7 @@ func (d *discoverer) classes(f *phpsrc.File) {
 }
 
 func (d *discoverer) add(cmd console.Command, sources []extract.Source) {
-	cmd.Options = console.WithGlobals(cmd.Options)
+	cmd.Options = console.WithGlobals(cmd.Options, d.result.Globals)
 	d.seen[cmd.Name] = true
 	d.result.Commands = append(d.result.Commands, cmd)
 	d.result.Sources[cmd.Name] = sources
@@ -306,7 +364,7 @@ func (d *discoverer) classCommand(f *phpsrc.File, c phpsrc.ClassLike) (console.C
 	if !based && !def.named() {
 		return console.Command{}, nil, false
 	}
-	evaluate(d.in.Library, d.traits, levels, own, &def)
+	evaluate(d.code, levels, own, &def)
 	cmd, ok := def.command()
 	if !ok {
 		return console.Command{}, nil, false

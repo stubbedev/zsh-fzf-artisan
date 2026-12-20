@@ -99,7 +99,7 @@ func TestWithGlobals(t *testing.T) {
 
 	own := casefile.JSON[[]console.Option](t, ownOptionsFixture)
 	pristine := casefile.JSON[[]console.Option](t, ownOptionsFixture)
-	got := console.WithGlobals(own)
+	got := console.WithGlobals(own, console.GlobalOptions)
 	if len(got) != len(own)+len(console.GlobalOptions)-1 {
 		t.Fatalf(errGlobalsKept, len(got), len(own)+len(console.GlobalOptions)-1)
 	}

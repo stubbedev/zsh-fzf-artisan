@@ -1,0 +1,5 @@
+{"packages": [
+ {"name": "laravel/framework", "install-path": "../laravel/framework"},
+ {"name": "symfony/console", "install-path": "../symfony/console"},
+ {"name": "acme/tools", "install-path": "../acme/tools", "extra": {"laravel": {"providers": ["Acme\\Tools\\ToolsServiceProvider"]}}}
+]}

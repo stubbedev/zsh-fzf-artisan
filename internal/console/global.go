@@ -52,9 +52,9 @@ var GlobalOptions = []Option{
 	{Name: OptionEnv, AcceptValue: true, Description: descriptionEnv},
 }
 
-func WithGlobals(options []Option) []Option {
+func WithGlobals(options, globals []Option) []Option {
 	out := slices.Clone(options)
-	for _, g := range GlobalOptions {
+	for _, g := range globals {
 		if i := slices.IndexFunc(out, func(o Option) bool { return o.Name == g.Name }); i >= 0 {
 			out[i] = g
 			continue

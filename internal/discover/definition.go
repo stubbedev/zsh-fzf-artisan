@@ -46,8 +46,8 @@ const (
 
 	aliasSeparator = "|"
 
-	classEnv     = "Env"
-	methodEnvGet = "get"
+	classEnv  = "Env"
+	methodGet = "get"
 
 	paramShortcut = "shortcut"
 	paramMode     = "mode"
@@ -287,7 +287,7 @@ func envDefault(v value) (value, bool) {
 		}
 	case ast.KindStaticCall:
 		call := ast.Narrow[ast.StaticCall](v.e)
-		if lexer.LastSegment(v.f.Class(call.Class())) == classEnv && strings.EqualFold(v.f.Identifier(call.Name()), methodEnvGet) {
+		if lexer.LastSegment(v.f.Class(call.Class())) == classEnv && strings.EqualFold(v.f.Identifier(call.Name()), methodGet) {
 			return value{v.f, v.f.Arg(call.Args(), 1, phpsrc.ParamDefault)}, true
 		}
 	}

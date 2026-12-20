@@ -77,7 +77,30 @@ jobs:
         run: just nix
 
   laravel-smoke:
+    name: laravel-smoke (${{ matrix.app }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: Laravel 10
+            laravel: "^10.0"
+            php: "8.2"
+          - app: Laravel 11
+            laravel: "^11.0"
+            php: "8.3"
+          - app: Laravel 12
+            laravel: "^12.0"
+            php: "8.4"
+          - app: Laravel latest
+            laravel: "*"
+            php: "8.5"
+          - app: Laravel latest with packages
+            laravel: "*"
+            php: "8.5"
+            packages: >-
+              laravel/horizon laravel/telescope laravel/pulse filament/filament
+              livewire/livewire spatie/laravel-permission spatie/laravel-backup
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -87,12 +110,23 @@ jobs:
           go-version-file: go.mod
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
-          php-version: "8.4"
+          php-version: ${{ matrix.php }}
+          extensions: intl
           tools: composer:v2
           coverage: none
       - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4
       - name: Scaffold a real Laravel app
-        run: composer create-project --no-interaction --prefer-dist laravel/laravel app
+        env:
+          LARAVEL: ${{ matrix.laravel }}
+        run: composer create-project --no-interaction --prefer-dist --no-security-blocking "laravel/laravel:$LARAVEL" app
+      - name: Install the packages
+        if: matrix.packages
+        working-directory: app
+        env:
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          read -ra packages <<<"$PACKAGES"
+          composer require --no-interaction --prefer-dist --no-security-blocking --with-all-dependencies "${packages[@]}"
       - name: Static definitions match artisan list
         run: just parity app
       - name: Completions against a real app

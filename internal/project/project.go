@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -40,6 +41,7 @@ const (
 
 	errResolve   = "resolving %s: %w"
 	errManifest  = "reading the autoload roots of %s: %w"
+	errNamespace = "reading the application namespace from %s: %w"
 	errVendor    = "reading the vendor directory of %s: %w"
 	EnvVendorDir = "COMPOSER_VENDOR_DIR"
 	errMissing   = "no %s file in %s or any parent directory: %w"
@@ -113,20 +115,48 @@ func (p Project) Vendor(lookupEnv func(string) (string, bool)) (string, error) {
 	return p.Path(VendorDir), nil
 }
 
+func (p Project) psr4() (map[string][]string, error) {
+	m, err := p.manifest()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]string, len(m.Autoload.PSR4))
+	for namespace, raw := range m.Autoload.PSR4 {
+		var one string
+		if json.Unmarshal(raw, &one) == nil {
+			out[namespace] = []string{one}
+			continue
+		}
+		var dirs []string
+		if err := json.Unmarshal(raw, &dirs); err != nil {
+			return nil, err
+		}
+		out[namespace] = dirs
+	}
+	return out, nil
+}
+
+func (p Project) Namespace() (string, bool, error) {
+	psr4, err := p.psr4()
+	if err != nil {
+		return token.TextNone, false, fmt.Errorf(errNamespace, p.Path(Manifest), err)
+	}
+	app := p.Path(AppDir)
+	for _, namespace := range slices.Sorted(maps.Keys(psr4)) {
+		if slices.ContainsFunc(psr4[namespace], func(dir string) bool { return p.Path(dir) == app }) {
+			return namespace, true, nil
+		}
+	}
+	return token.TextNone, false, nil
+}
+
 func (p Project) SourceRoots() ([]string, error) {
 	roots := []string{p.Path(AppDir)}
-	m, err := p.manifest()
+	psr4, err := p.psr4()
 	if err != nil {
 		return roots, fmt.Errorf(errManifest, p.Path(Manifest), err)
 	}
-	for _, raw := range m.Autoload.PSR4 {
-		var dirs []string
-		var one string
-		if json.Unmarshal(raw, &one) == nil {
-			dirs = []string{one}
-		} else if err := json.Unmarshal(raw, &dirs); err != nil {
-			return roots, fmt.Errorf(errManifest, p.Path(Manifest), err)
-		}
+	for _, dirs := range psr4 {
 		for _, d := range dirs {
 			root := p.Path(d)
 			if inProject(p.Dir, root) {
