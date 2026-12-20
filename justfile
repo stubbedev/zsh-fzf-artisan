@@ -48,10 +48,108 @@ nix:
     nix build --print-build-logs --rebuild .#default.goModules
     nix build --print-build-logs .#default
 
-[doc("Check the shell shims: the zsh completion test and syntax of the fish and sh scripts")]
-test-shims: test-zsh
-    fish -n artisan.fish
+[doc("Check the shell shims: the zsh and fish completion tests and syntax of the sh script")]
+test-shims: test-zsh test-fish
     sh -n update-binary.sh
+
+[doc("Drive the fish shim headlessly against the built engine through complete -C")]
+test-fish: build
+    #!/usr/bin/env -S fish --no-config --interactive
+    set -g bin {{quote(absolute_path(bin))}}
+    set -l plugin {{quote(justfile_directory() / "artisan.fish")}}
+    test -x $bin; or begin
+        echo "binary not executable: $bin" >&2
+        exit 1
+    end
+
+    set -g work (mktemp -d)
+    function __test_cleanup --on-event fish_exit
+        rm -rf $work
+    end
+
+    set -l proj $work/proj
+    mkdir -p $proj/app/Console/Commands $proj/database/migrations $work/bin
+    touch $proj/artisan $proj/database/migrations/2024_01_01_000000_create_users_table.php
+    printf '%s\n' \
+        '<?php' \
+        'class SyncCommand extends Command' \
+        '{' \
+        '    protected $signature = \'app:sync {source} {--mode=} {--path=}\';' \
+        '' \
+        '    public function handle(): int' \
+        '    {' \
+        '        if (!in_array($this->argument(\'source\'), [\'github\', \'gitlab\'])) {' \
+        '            return 1;' \
+        '        }' \
+        '        if (!in_array($this->option(\'mode\'), [\'fast\', \'slow\'])) {' \
+        '            return 1;' \
+        '        }' \
+        '        return 0;' \
+        '    }' \
+        '}' >$proj/app/Console/Commands/SyncCommand.php
+    printf '%s\n' \
+        '{"commands":[' \
+        ' {"name":"app:sync","description":"Sync things","definition":{' \
+        '   "arguments":{"source":{"is_array":false,"description":"The source"}},' \
+        '   "options":{' \
+        '     "mode":{"name":"--mode","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"Sync mode"},' \
+        '     "path":{"name":"--path","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"A path"}' \
+        '   }}},' \
+        ' {"name":"migrate","description":"Run migrations","definition":{"arguments":{},"options":{}}}' \
+        ']}' >$work/list.json
+    printf '#!/bin/sh\ncat %s\n' (string escape -- $work/list.json) >$work/bin/php
+    chmod +x $work/bin/php
+
+    set -gx ARTISAN_CACHE_DIR $work/cache
+    set -gx _ARTISAN_PHP_BIN $work/bin/php
+    mkdir -p $ARTISAN_CACHE_DIR/bin
+    ln -s $bin $ARTISAN_CACHE_DIR/bin/artisan-comp
+    set -l binver ($bin version)
+    echo $binver >$ARTISAN_CACHE_DIR/bin/.version
+    echo $binver (date +%s) >$ARTISAN_CACHE_DIR/latest.stamp
+
+    cd $work
+    source $plugin
+
+    set -g fail 0
+    function assert --argument-names name
+        if $argv[2..]
+            echo "ok - $name"
+        else
+            echo "FAIL - $name: $argv[2..]"
+            set -g fail 1
+        end
+    end
+    function candidates --argument-names line
+        complete -C $line | string replace -r '\t.*' ''
+    end
+
+    assert "no prewarm outside a project" test (count $__artisan_warmed) -eq 0
+
+    cd $proj
+    assert "prewarm on PWD change marks the project" contains -- $proj $__artisan_warmed
+    set -l snapshots
+    for attempt in (seq 50)
+        set snapshots $ARTISAN_CACHE_DIR/*.snapshot
+        test (count $snapshots) -gt 0; and break
+        sleep 0.1
+    end
+    assert "prewarm builds the snapshot in the background" test (count $snapshots) -gt 0
+
+    assert "command list offers app:sync" contains -- app:sync (candidates 'artisan ')
+    assert "command list offers migrate" contains -- migrate (candidates 'artisan ')
+    assert "global option offered before the command" contains -- -vvv (candidates 'artisan -')
+    assert "positional value extracted from source" contains -- github (candidates 'artisan app:sync ')
+    assert "option listed" contains -- --mode= (candidates 'artisan app:sync ')
+    assert "inline option value" contains -- --mode=fast (candidates 'artisan app:sync --mode=')
+    assert "files directive completes paths" contains -- --path=database/ (candidates 'artisan app:sync --path=d')
+    assert "artisan wrapper runs php on the project's artisan" test (artisan | string collect) = (cat $work/list.json | string collect)
+
+    if test $fail -ne 0
+        echo "fish shim tests FAILED" >&2
+        exit 1
+    end
+    echo "fish shim tests passed"
 
 [doc("Drive the zsh shim headlessly against the built engine with stubbed compsys")]
 test-zsh: build
@@ -264,6 +362,22 @@ smoke app: build
     has() {
       [[ $3 == *"$2"* ]] || fail "$1" "$2" "$3"
     }
+    lacks() {
+      local what=$1 prefix=$2 out=$3 l
+      while IFS= read -r l; do
+        if [[ $l == "$prefix"* ]]; then
+          printf 'unexpected %s (%s) in:\n%s\n' "$what" "$prefix" "$out" >&2
+          exit 1
+        fi
+      done <<<"$out"
+    }
+    defines() {
+      php "$app/artisan" help "$1" >/dev/null 2>&1
+    }
+    config_publish=false
+    if defines config:publish; then
+      config_publish=true
+    fi
     check() {
       local cmds
       cmds=$(complete 2 -- artisan "")
@@ -276,7 +390,12 @@ smoke app: build
       line "cache store" $'redis\t' "$(complete 3 -- artisan cache:clear "")"
       line "config key" $'app.name\t' "$(complete 3 -- artisan config:show "")"
       has "package provider" '--provider=Laravel\Tinker\TinkerServiceProvider' "$(complete 3 -- artisan vendor:publish --provider=)"
-      line "framework config" $'broadcasting\t' "$(complete 3 -- artisan config:publish "")"
+      if "$config_publish"; then
+        line "command" $'config:publish\t' "$cmds"
+        line "framework config" $'broadcasting\t' "$(complete 3 -- artisan config:publish "")"
+      else
+        lacks "command" $'config:publish\t' "$cmds"
+      fi
       line "global option" $'-vvv\t' "$(complete 3 -- artisan migrate -)"
       has "help format" "--format=json" "$(complete 3 -- artisan help --format=)"
       line "command after a global option" $'migrate\t' "$(complete 4 -- artisan --env testing "")"

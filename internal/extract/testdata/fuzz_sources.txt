@@ -1,0 +1,1 @@
+app:sync	/srv/app/app/Console/Commands/SyncCommand.php	
