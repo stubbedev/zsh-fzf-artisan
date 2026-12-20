@@ -1,0 +1,7 @@
+# operation as in incremental.cases  path in the project  replacement under incremental/edits, or the new path of a rename  whether the refresh lists the commands again
+add     app/Modules/Billing/Models/Invoice.php                    Invoice.php           false
+add     app/Notes.php                                             Invoice.php           false
+rename  app/Modules/Billing                                       app/Modules/Payments  true
+delete  app/Modules/Payments/Console                              ""                    true
+add     app/Modules/Shipping/Console/Commands/ShipCommand.php    ShipCommand.php       true
+add     app/Modules/Shipping/Models/Invoice.php                   Invoice.php           false

@@ -4,11 +4,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stubbedev/phpkit/token"
 
+	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/freshness"
@@ -19,8 +21,9 @@ import (
 const (
 	commandSourceCases = "command_sources.cases"
 	configSourceCases  = "config_sources.cases"
-	vendorDirCases     = "vendor_dirs.cases"
-	vendorDirFields    = 3
+	layoutCases        = "layouts.cases"
+	layoutFields       = 7
+	layoutsFixture     = "layouts"
 	composerDir        = "composer"
 	installedJSON      = "installed.json"
 	pairFields         = 2
@@ -34,18 +37,30 @@ const (
 	opRename           = "rename"
 	opCreate           = "create"
 	opRewind           = "rewind"
+	opMkdir            = "mkdir"
 	listingsMemo       = "listings.memo"
 	settledAhead       = time.Minute
 
 	errRemovedUnseen = "removing a command file left the newest source at %v (was %v)"
 	errConfigUnseen  = "touching %s left the newest command source at %v (was %v)"
-	errVendorUnseen  = "%s: updating %s left the newest source at %v (was %v)"
-	errEntryChange   = "%s %s %s %s: newest source %v, was %v; want newer %v"
+	errUnseen        = "%v: updating %s left the %s sources unchanged"
+	errLayout        = "%v: Composer layout %s = %s, want %s"
+	errAutoload      = "%v: autoload sources %v do not include %s"
+	errEntryChange   = "%s %s %s %s: stale = %v, want %v"
 	errUnknownOp     = "unknown operation %q"
 	errUnknownSource = "unknown sources %q"
 )
 
 func noEnv(string) (string, bool) { return token.TextNone, false }
+
+func composerOf(t *testing.T, p project.Project, lookupEnv func(string) (string, bool)) project.Composer {
+	t.Helper()
+	c, err := p.Composer(lookupEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
 
 func uncached() *walk.Walker { return walk.New(&cache.Memo{}) }
 
@@ -87,14 +102,12 @@ func TestCommandSourcesSeeRemovedFiles(t *testing.T) {
 			}
 		}
 		p := project.Project{Dir: dir, Artisan: filepath.Join(dir, project.ArtisanFile)}
-		before, err := freshness.CommandSources(p, noEnv, uncached())
-		if err != nil {
-			t.Fatal(err)
-		}
+		c := composerOf(t, p, noEnv)
+		before := freshness.CommandSources(p, c, uncached()).Newest
 		if err := os.Remove(gone); err != nil {
 			t.Fatal(err)
 		}
-		if after, err := freshness.CommandSources(p, noEnv, uncached()); err != nil || !after.After(before) {
+		if after := freshness.CommandSources(p, c, uncached()).Newest; !after.After(before) {
 			t.Errorf(errRemovedUnseen, after, before)
 		}
 	}
@@ -120,73 +133,93 @@ func TestCommandSourcesSeeDiscoveryConfiguration(t *testing.T) {
 			t.Fatal(err)
 		}
 		p := project.Project{Dir: dir, Artisan: filepath.Join(dir, project.ArtisanFile)}
-		before, err := freshness.CommandSources(p, noEnv, uncached())
-		if err != nil {
-			t.Fatal(err)
-		}
+		layout := composerOf(t, p, noEnv)
+		before := freshness.CommandSources(p, layout, uncached()).Newest
 		now := time.Now()
 		if err := os.Chtimes(path, now, now); err != nil {
 			t.Fatal(err)
 		}
-		if after, err := freshness.CommandSources(p, noEnv, uncached()); err != nil || !after.After(before) {
+		if after := freshness.CommandSources(p, layout, uncached()).Newest; !after.After(before) {
 			t.Errorf(errConfigUnseen, c[0], after, before)
 		}
 	}
 }
 
-func TestSourcesFollowTheComposerVendorDir(t *testing.T) {
+func TestSourcesFollowTheComposerLayout(t *testing.T) {
 	t.Parallel()
 
-	for _, c := range casefile.Fixed(t, vendorDirCases, vendorDirFields) {
+	for _, c := range casefile.Fixed(t, layoutCases, layoutFields) {
 		dir := t.TempDir()
-		manifest, err := os.ReadFile(filepath.Join(casefile.Dir, c[0]))
-		if err != nil {
+		if err := os.CopyFS(dir, os.DirFS(filepath.Join(casefile.Dir, layoutsFixture, c[0]))); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, project.Manifest), manifest, 0o644); err != nil {
-			t.Fatal(err)
+		env := map[string]string{project.EnvManifest: c[1], autoload.EnvVendorDir: c[2], autoload.EnvComposerHome: c[3]}
+		lookupEnv := func(name string) (string, bool) {
+			v := env[name]
+			return v, v != token.TextNone
 		}
-		installed := filepath.Join(dir, filepath.FromSlash(c[2]), composerDir, installedJSON)
-		if err := os.MkdirAll(filepath.Dir(installed), 0o755); err != nil {
-			t.Fatal(err)
+		p := project.Project{Dir: dir, Artisan: filepath.Join(dir, project.ArtisanFile)}
+		layout := composerOf(t, p, lookupEnv)
+		for _, want := range [][2]string{{layout.Manifest, c[4]}, {layout.Lock, c[5]}, {layout.Vendor, c[6]}} {
+			if rel, err := filepath.Rel(dir, want[0]); err != nil || filepath.ToSlash(rel) != want[1] {
+				t.Errorf(errLayout, c, want[0], rel, want[1])
+			}
 		}
-		if err := os.WriteFile(installed, nil, 0o644); err != nil {
-			t.Fatal(err)
+		autoloads := freshness.AutoloadSources(layout)
+		for _, path := range []string{layout.Manifest, layout.Lock} {
+			if !slices.Contains(autoloads, path) {
+				t.Errorf(errAutoload, c, autoloads, path)
+			}
+		}
+		installed := filepath.Join(layout.Vendor, composerDir, installedJSON)
+		for _, path := range []string{layout.Lock, installed} {
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
 		}
 		old := time.Now().Add(-time.Hour)
-		for _, path := range []string{installed, filepath.Join(dir, project.Manifest)} {
+		for _, path := range []string{installed, layout.Lock, layout.Manifest} {
 			if err := os.Chtimes(path, old, old); err != nil {
 				t.Fatal(err)
 			}
 		}
-		env := func(key string) (string, bool) {
-			return c[1], key == project.EnvVendorDir && c[1] != token.TextNone
-		}
-		p := project.Project{Dir: dir, Artisan: filepath.Join(dir, project.ArtisanFile)}
-		commandsBefore, err := freshness.CommandSources(p, env, uncached())
-		if err != nil {
-			t.Fatal(err)
-		}
-		catalogBefore, err := freshness.CatalogSources(p, env, uncached())
-		if err != nil {
-			t.Fatal(err)
-		}
+		commandsBefore := freshness.CommandSources(p, layout, uncached()).Newest
+		catalogBefore := freshness.CatalogSources(p, layout, uncached())
 		now := time.Now()
+		if err := os.Chtimes(layout.Lock, now, now); err != nil {
+			t.Fatal(err)
+		}
+		if after := freshness.CommandSources(p, layout, uncached()).Newest; !after.After(commandsBefore) {
+			t.Errorf(errUnseen, c, layout.Lock, sourcesCommands)
+		}
 		if err := os.Chtimes(installed, now, now); err != nil {
 			t.Fatal(err)
 		}
-		if after, err := freshness.CommandSources(p, env, uncached()); err != nil || !after.After(commandsBefore) {
-			t.Errorf(errVendorUnseen, c[2], installed, after, commandsBefore)
-		}
-		if after, err := freshness.CatalogSources(p, env, uncached()); err != nil || !after.After(catalogBefore) {
-			t.Errorf(errVendorUnseen, c[2], installed, after, catalogBefore)
+		if after := freshness.CatalogSources(p, layout, uncached()); !after.After(catalogBefore) {
+			t.Errorf(errUnseen, c, installed, sourcesCatalog)
 		}
 	}
 }
 
-var sources = map[string]func(project.Project, func(string) (string, bool), *walk.Walker) (time.Time, error){
-	sourcesCommands: freshness.CommandSources,
-	sourcesCatalog:  freshness.CatalogSources,
+type staleSince func(project.Project, project.Composer, *walk.Walker) bool
+
+var sources = map[string]func(project.Project, project.Composer, *walk.Walker) staleSince{
+	sourcesCommands: func(p project.Project, c project.Composer, w *walk.Walker) staleSince {
+		before := freshness.CommandSources(p, c, w)
+		dirs := freshness.EncodeConsoleDirs(before.ConsoleDirs)
+		return func(p project.Project, c project.Composer, w *walk.Walker) bool {
+			return freshness.CommandSources(p, c, w).Stale(before.Newest.UnixNano(), dirs)
+		}
+	},
+	sourcesCatalog: func(p project.Project, c project.Composer, w *walk.Walker) staleSince {
+		before := freshness.CatalogSources(p, c, w)
+		return func(p project.Project, c project.Composer, w *walk.Walker) bool {
+			return freshness.CatalogSources(p, c, w).After(before)
+		}
+	},
 }
 
 func TestSourcesSeeEntryChanges(t *testing.T) {
@@ -197,7 +230,7 @@ func TestSourcesSeeEntryChanges(t *testing.T) {
 		if !ok {
 			t.Fatalf(errUnknownSource, c[0])
 		}
-		op, rel, target, stale := c[1], c[2], c[3], casefile.Bool(t, c[4])
+		op, rel, target, want := c[1], c[2], c[3], casefile.Bool(t, c[4])
 		dir := t.TempDir()
 		if err := os.CopyFS(dir, os.DirFS(filepath.Join(casefile.Dir, projectFixture))); err != nil {
 			t.Fatal(err)
@@ -205,16 +238,12 @@ func TestSourcesSeeEntryChanges(t *testing.T) {
 		p := project.Project{Dir: dir, Artisan: filepath.Join(dir, project.ArtisanFile)}
 		listings := filepath.Join(t.TempDir(), listingsMemo)
 		w := memoized(t, listings)
-		before, err := of(p, noEnv, w)
-		if err != nil {
-			t.Fatal(err)
-		}
+		stale := of(p, composerOf(t, p, noEnv), w)
 		persist(t, p, listings, w)
-		waitPast(t, before)
+		waitPast(t, time.Now())
 		change(t, op, filepath.Join(dir, filepath.FromSlash(rel)), filepath.Join(dir, filepath.FromSlash(target)))
-		after, err := of(p, noEnv, memoized(t, listings))
-		if err != nil || after.After(before) != stale {
-			t.Errorf(errEntryChange, c[0], op, rel, target, after, before, stale)
+		if got := stale(p, composerOf(t, p, noEnv), memoized(t, listings)); got != want {
+			t.Errorf(errEntryChange, c[0], op, rel, target, got, want)
 		}
 	}
 }
@@ -231,6 +260,8 @@ func change(t *testing.T, op, path, target string) {
 		err = os.WriteFile(path, nil, 0o644)
 	case opRewind:
 		err = rewind(path, target)
+	case opMkdir:
+		err = mkdirOld(path)
 	default:
 		t.Fatalf(errUnknownOp, op)
 	}
@@ -247,6 +278,28 @@ func rewind(path, target string) error {
 	}
 	now := time.Now()
 	return errors.Join(os.Rename(path, target), os.Chtimes(target, now, now), os.Chtimes(dir, info.ModTime(), info.ModTime()))
+}
+
+func mkdirOld(path string) error {
+	first := path
+	for parent := filepath.Dir(path); ; parent = filepath.Dir(parent) {
+		if _, err := os.Stat(parent); err == nil {
+			break
+		}
+		first = parent
+	}
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		return err
+	}
+	old := time.Now().Add(-time.Hour)
+	for dir := path; ; dir = filepath.Dir(dir) {
+		if err := os.Chtimes(dir, old, old); err != nil {
+			return err
+		}
+		if dir == first {
+			return nil
+		}
+	}
 }
 
 func waitPast(t *testing.T, instant time.Time) {

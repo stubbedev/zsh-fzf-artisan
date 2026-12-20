@@ -42,13 +42,15 @@ const (
 var bases = []string{laravelCommand, symfonyCommand}
 
 type Result struct {
-	Globals  []console.Option
-	Commands []console.Command
-	Sources  map[string][]extract.Source
+	Globals     []console.Option
+	Commands    []console.Command
+	Sources     map[string][]extract.Source
+	ConsoleDirs []string
 }
 
 type Inputs struct {
 	Project  project.Project
+	Composer project.Composer
 	Packages []autoload.Package
 	Library  *phpsrc.Library
 	Memo     *cache.Memo
@@ -72,11 +74,10 @@ func Discover(in Inputs) (Result, error) {
 	if d.memo == nil {
 		d.memo = &cache.Memo{}
 	}
-	namespace, hasNamespace, namespaceErr := in.Project.Namespace()
-	d.code.namespace.offer(namespace, hasNamespace)
+	d.code.namespace.offer(in.Project.Namespace(in.Composer))
 	globals, globalsErr := d.globals()
 	d.result.Globals = globals
-	app, rootsErr := d.appPaths()
+	app := d.appPaths()
 	paths := slices.Clone(app)
 	for _, p := range in.Packages {
 		if laravelPackage(p) {
@@ -88,7 +89,7 @@ func Discover(in Inputs) (Result, error) {
 	slices.Sort(paths[len(app):])
 	paths = append(paths[:len(app)], slices.DeleteFunc(slices.Compact(paths[len(app):]), func(p string) bool { return gated[p] })...)
 	found, err := d.candidates(paths)
-	err = errors.Join(namespaceErr, globalsErr, rootsErr, configErr, err)
+	err = errors.Join(globalsErr, configErr, err)
 	for i, commands := range found {
 		if i == len(app) {
 			d.closures()
@@ -141,15 +142,15 @@ func laravelPackage(p autoload.Package) bool {
 	return p.Name == autoload.FrameworkPackage || p.Name == autoload.ConsolePackage || len(p.Providers) > 0
 }
 
-func (d *discoverer) appPaths() ([]string, error) {
-	roots, err := d.in.Project.SourceRoots()
+func (d *discoverer) appPaths() []string {
+	d.result.ConsoleDirs = d.in.Walker.ConsoleDirs(d.in.Project.SourceRoots(d.in.Composer))
 	var paths []string
-	for _, dir := range d.in.Walker.ConsoleDirs(roots) {
+	for _, dir := range d.result.ConsoleDirs {
 		d.in.Walker.PHP(dir, func(path string) { paths = append(paths, path) })
 	}
 	paths = append(paths, d.registered()...)
 	slices.Sort(paths)
-	return slices.Compact(paths), err
+	return slices.Compact(paths)
 }
 
 func (d *discoverer) registered() []string {

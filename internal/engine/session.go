@@ -33,6 +33,7 @@ type session struct {
 	snap      snapshot.Snapshot
 	release   func() error
 	autoloads *cache.Context
+	composer  *project.Composer
 	ws        *workspace
 	walk      *walk.Walker
 	aborted   bool
@@ -129,11 +130,18 @@ func (s *session) saveIfAbsent() error {
 	return s.save()
 }
 
+func (s *session) composerLayout() project.Composer {
+	if s.composer == nil {
+		c, err := s.project.Composer(s.e.cfg.LookupEnv)
+		s.warn(err)
+		s.composer = &c
+	}
+	return *s.composer
+}
+
 func (s *session) autoloadContext() cache.Context {
 	if s.autoloads == nil {
-		files, err := freshness.AutoloadSources(s.project, s.e.cfg.LookupEnv)
-		s.warn(err)
-		s.autoloads = &cache.Context{Files: files, Env: autoload.Environment(s.e.cfg.LookupEnv)}
+		s.autoloads = &cache.Context{Files: freshness.AutoloadSources(s.composerLayout()), Env: autoload.Environment(s.e.cfg.LookupEnv)}
 	}
 	return *s.autoloads
 }
@@ -187,7 +195,7 @@ func (s *session) discover(start time.Time) (discover.Result, error) {
 		return discover.Result{}, err
 	}
 	memo := s.openMemo(cache.SuffixCommandsMemo, start, s.autoloadContext())
-	result, err := discover.Discover(discover.Inputs{Project: s.project, Packages: ws.packages, Library: ws.lib, Memo: memo, Walker: s.walker()})
+	result, err := discover.Discover(discover.Inputs{Project: s.project, Composer: s.composerLayout(), Packages: ws.packages, Library: ws.lib, Memo: memo, Walker: s.walker()})
 	s.warn(err)
 	if err := s.abortOnAutoload(); err != nil {
 		return discover.Result{}, err
@@ -204,12 +212,13 @@ func (s *session) staticDefs() error {
 	if err != nil {
 		return err
 	}
-	s.setDefs(result.Commands, snapshot.OriginProvisional, now)
+	s.setDefs(result.Commands, result.ConsoleDirs, snapshot.OriginProvisional, now)
 	return nil
 }
 
-func (s *session) setDefs(commands []console.Command, origin snapshot.Origin, at time.Time) {
+func (s *session) setDefs(commands []console.Command, consoleDirs []string, origin snapshot.Origin, at time.Time) {
 	s.snap.Origin = origin
+	s.snap.ConsoleDirs = freshness.EncodeConsoleDirs(consoleDirs)
 	s.snap.Defs = console.Encode(commands)
 	s.snap.Commands = complete.Commands(commands)
 	s.snap.Globals = console.EncodeOptions(console.SharedOptions(commands))

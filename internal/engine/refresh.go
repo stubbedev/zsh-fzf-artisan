@@ -107,8 +107,7 @@ func (s *session) refreshLocked() error {
 
 func (s *session) refresh() (bool, error) {
 	now := s.e.cfg.Now()
-	catalogNewest, err := freshness.CatalogSources(s.project, s.e.cfg.LookupEnv, s.walker())
-	s.warn(err)
+	catalogNewest := freshness.CatalogSources(s.project, s.composerLayout(), s.walker())
 	catalogStale := !s.snap.HasCatalog() || catalogNewest.UnixNano() > s.snap.CatalogAt
 	var catalogDone <-chan built
 	if catalogStale {
@@ -188,9 +187,7 @@ func (s *session) defsStale(now time.Time) bool {
 	case s.snap.Origin == snapshot.OriginStatic && now.Sub(time.Unix(0, s.snap.DefsAt)) > staticRetry:
 		return true
 	}
-	newest, err := freshness.CommandSources(s.project, s.e.cfg.LookupEnv, s.walker())
-	s.warn(err)
-	return newest.UnixNano() > s.snap.DefsAt
+	return freshness.CommandSources(s.project, s.composerLayout(), s.walker()).Stale(s.snap.DefsAt, s.snap.ConsoleDirs)
 }
 
 func (s *session) fullDefs(now time.Time) error {
@@ -210,12 +207,12 @@ func (s *session) fullDefs(now time.Time) error {
 	if list.err == nil {
 		commands, err := console.DecodeList(list.data)
 		if err == nil && len(commands) > 0 {
-			s.setDefs(commands, snapshot.OriginPHP, now)
+			s.setDefs(commands, result.ConsoleDirs, snapshot.OriginPHP, now)
 			return nil
 		}
 		list.err = err
 	}
 	s.warn(list.err)
-	s.setDefs(result.Commands, snapshot.OriginStatic, now)
+	s.setDefs(result.Commands, result.ConsoleDirs, snapshot.OriginStatic, now)
 	return nil
 }

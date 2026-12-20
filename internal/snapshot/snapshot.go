@@ -45,9 +45,9 @@ const (
 
 const (
 	magicPrefix = "artisan-comp-snapshot-"
-	magic       = magicPrefix + "4"
+	magic       = magicPrefix + "5"
 	stamps      = 5
-	sections    = 7
+	sections    = 8
 	fieldsLen   = 1 + 1 + stamps + sections
 
 	headerSeparator = token.CharSpace
@@ -77,6 +77,7 @@ type Snapshot struct {
 	Runtime      []byte
 	Migrations   []byte
 	Globals      []byte
+	ConsoleDirs  []byte
 }
 
 func (s *Snapshot) HasDefs() bool       { return s.DefsAt != 0 }
@@ -86,7 +87,7 @@ func (s *Snapshot) HasRuntime() bool    { return s.RuntimeAt != 0 }
 func (s *Snapshot) HasMigrations() bool { return s.MigrationsAt != 0 }
 
 func (s *Snapshot) Encode() []byte {
-	parts := [sections][]byte{s.Commands, s.Defs, s.Values, s.Catalog, s.Runtime, s.Migrations, s.Globals}
+	parts := [sections][]byte{s.Commands, s.Defs, s.Values, s.Catalog, s.Runtime, s.Migrations, s.Globals, s.ConsoleDirs}
 	var b bytes.Buffer
 	size := len(magic) + 128
 	for _, p := range parts {
@@ -149,7 +150,7 @@ func Decode(data []byte) (Snapshot, error) {
 	}
 	return Snapshot{
 		Origin: origin, DefsAt: nums[1], ValuesAt: nums[2], CatalogAt: nums[3], RuntimeAt: nums[4], MigrationsAt: nums[5],
-		Commands: parts[0], Defs: parts[1], Values: parts[2], Catalog: parts[3], Runtime: parts[4], Migrations: parts[5], Globals: parts[6],
+		Commands: parts[0], Defs: parts[1], Values: parts[2], Catalog: parts[3], Runtime: parts[4], Migrations: parts[5], Globals: parts[6], ConsoleDirs: parts[7],
 	}, nil
 }
 

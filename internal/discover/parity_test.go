@@ -47,6 +47,10 @@ func TestParityWithArtisanList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c, err := p.Composer(os.LookupEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
 	a := autoload.New(p.Dir, os.LookupEnv, &cache.Memo{})
 	packages, err := a.Packages()
 	if err != nil {
@@ -54,7 +58,7 @@ func TestParityWithArtisanList(t *testing.T) {
 	}
 	lib := phpsrc.NewLibrary(a)
 	defer lib.Close()
-	result, err := discover.Discover(discover.Inputs{Project: p, Packages: packages, Library: lib, Walker: walk.New(&cache.Memo{})})
+	result, err := discover.Discover(discover.Inputs{Project: p, Composer: c, Packages: packages, Library: lib, Walker: walk.New(&cache.Memo{})})
 	if err != nil {
 		t.Fatal(err)
 	}

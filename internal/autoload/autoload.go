@@ -33,10 +33,9 @@ const (
 	autoloadClassMap = "autoload_classmap.php"
 	autoloadStatic   = "autoload_static.php"
 	autoloadReal     = "autoload_real.php"
-	Lockfile         = "composer.lock"
 
-	envManifest     = "COMPOSER"
-	envComposerHome = "COMPOSER_HOME"
+	EnvVendorDir    = "COMPOSER_VENDOR_DIR"
+	EnvComposerHome = "COMPOSER_HOME"
 	envUserHome     = "HOME"
 	envXDGConfig    = "XDG_CONFIG_HOME"
 
@@ -53,7 +52,7 @@ const (
 
 var present = cache.Stamp{Size: 1}
 
-var composerEnv = []string{envManifest, project.EnvVendorDir, envComposerHome, envUserHome, envXDGConfig}
+var composerEnv = []string{project.EnvManifest, EnvVendorDir, EnvComposerHome, envUserHome, envXDGConfig}
 
 func Environment(lookupEnv func(string) (string, bool)) []cache.Setting {
 	out := make([]cache.Setting, len(composerEnv))

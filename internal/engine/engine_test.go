@@ -17,6 +17,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/engine"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
@@ -115,6 +116,18 @@ func (f *fakePHP) Script(_ context.Context, _ project.Project, _ []byte, args ..
 		return nil, f.err
 	}
 	return f.runtime, nil
+}
+
+func (f *fakePHP) lists() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, call := range f.calls {
+		if strings.HasPrefix(call, console.ListCommand) {
+			n++
+		}
+	}
+	return n
 }
 
 func (f *fakePHP) count() int {

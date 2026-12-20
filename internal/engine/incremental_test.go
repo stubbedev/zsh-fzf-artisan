@@ -31,6 +31,8 @@ const (
 	memoHitCases       = "memo_hits.cases"
 	memoHitFields      = 3
 	memoTouchCases     = "memo_touches.cases"
+	consoleDirCases    = "console_dirs.cases"
+	consoleDirFields   = 4
 
 	extJSON = ".json"
 	extLock = ".lock"
@@ -60,6 +62,7 @@ const (
 	errCorruptReports    = "corrupt memos reported %d times in %v, want %d"
 	errCorruptKept       = "the memos stayed corrupt after a refresh: %v"
 	errNoWalkMemo        = "no directory listings memoized after a refresh: %v"
+	errRelisted          = "after %v: listed the commands again = %v, want %v"
 )
 
 var copiedExtensions = []string{phpsrc.Extension, extJSON, extLock, extXML}
@@ -205,7 +208,7 @@ func mutate(t *testing.T, app string, c []string, mtime time.Time) {
 		err = rewind(path, to)
 		touched = []string{to}
 	case opDelete:
-		err = os.Remove(path)
+		err = os.RemoveAll(path)
 		touched = touched[1:]
 	case opRename:
 		to := filepath.Join(app, filepath.FromSlash(c[2]))
@@ -348,6 +351,34 @@ func TestIncrementalRefreshMatchesFullRebuild(t *testing.T) {
 		}
 		if reflect.DeepEqual(r.full(t), last) {
 			t.Errorf(errFullBlind, hit[0])
+		}
+	}
+}
+
+func TestCommandsAreListedAgainWhenTheConsoleDirectoriesChange(t *testing.T) {
+	t.Parallel()
+
+	built := time.Now().Add(time.Hour).Truncate(time.Second)
+	app := copyProject(t, filepath.Join(casefile.Dir, incrementalProject), keepAll, built.Add(-time.Hour))
+	now := &clock{built}
+	fake := &fakePHP{list: readFixture(t, listFixture), runtime: readFixture(t, runtimeOutputFixture)}
+	e := engine.New(engine.Config{
+		Cache:     cache.Dir(t.TempDir()),
+		Version:   testVersion,
+		PHP:       fake,
+		Now:       now.Now,
+		Spawn:     func([]string) error { return nil },
+		Warn:      func(err error) { t.Error(err) },
+		LookupEnv: noEnv,
+	})
+	refreshStatic(t, e, app)
+	for _, c := range casefile.Fixed(t, consoleDirCases, consoleDirFields) {
+		now.now = now.now.Add(time.Minute)
+		mutate(t, app, c, now.now.Add(-time.Second))
+		before := fake.lists()
+		refreshStatic(t, e, app)
+		if relisted, want := fake.lists() > before, casefile.Bool(t, c[3]); relisted != want {
+			t.Errorf(errRelisted, c[:3], relisted, want)
 		}
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stubbedev/phpkit/composer"
+	"github.com/stubbedev/phpkit/hostfs"
 	"github.com/stubbedev/phpkit/token"
 )
 
@@ -18,6 +20,9 @@ const (
 	ArtisanFile        = "artisan"
 	AppDir             = "app"
 	Manifest           = "composer.json"
+	EnvManifest        = "COMPOSER"
+	manifestExtension  = ".json"
+	lockExtension      = ".lock"
 	ConsoleRoutes      = "routes/console.php"
 	VendorDir          = "vendor"
 	ConfigDir          = "config"
@@ -38,13 +43,11 @@ const (
 	nodeModules        = "node_modules"
 	hiddenPrefix       = string(rune(token.CharDot))
 
-	errResolve   = "resolving %s: %w"
-	errManifest  = "reading the autoload roots of %s: %w"
-	errNamespace = "reading the application namespace from %s: %w"
-	errVendor    = "reading the vendor directory of %s: %w"
-	EnvVendorDir = "COMPOSER_VENDOR_DIR"
-	errMissing   = "no %s file in %s or any parent directory: %w"
-	errNotFound  = ArtisanFile + " not found"
+	errResolve  = "resolving %s: %w"
+	errManifest = "reading the autoload roots of %s: %w"
+	errLocate   = "locating the Composer manifest and vendor directory of %s: %w"
+	errMissing  = "no %s file in %s or any parent directory: %w"
+	errNotFound = ArtisanFile + " not found"
 )
 
 var PhpunitConfigs = []string{phpunitXML, phpunitXMLDist, phpunitDistXML}
@@ -79,44 +82,55 @@ func Find(cwd string) (Project, error) {
 
 func (p Project) Path(rel string) string { return filepath.Join(p.Dir, filepath.FromSlash(rel)) }
 
-type manifest struct {
+type Composer struct {
+	Dir      string
+	Manifest string
+	Lock     string
+	Vendor   string
+	psr4     map[string][]string
+}
+
+func (p Project) Composer(lookupEnv func(string) (string, bool)) (Composer, error) {
+	name := Manifest
+	if v, ok := lookupEnv(EnvManifest); ok && v != token.TextNone {
+		name = filepath.Base(v)
+	}
+	layout, err := composer.Locate(composer.Host{FS: hostfs.OS(), LookupEnv: lookupEnv}, p.Dir)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return composerAt(p.Dir, name, p.Path(VendorDir)), nil
+	case err != nil:
+		return composerAt(p.Dir, name, p.Path(VendorDir)), fmt.Errorf(errLocate, p.Dir, err)
+	}
+	c := composerAt(layout.Dir, name, layout.VendorDir)
+	c.psr4, err = readPSR4(c.Manifest)
+	if err != nil {
+		return c, fmt.Errorf(errManifest, c.Manifest, err)
+	}
+	return c, nil
+}
+
+func composerAt(dir, manifest, vendor string) Composer {
+	lock := manifest + lockExtension
+	if stem, ok := strings.CutSuffix(manifest, manifestExtension); ok {
+		lock = stem + lockExtension
+	}
+	return Composer{Dir: dir, Manifest: filepath.Join(dir, manifest), Lock: filepath.Join(dir, lock), Vendor: vendor}
+}
+
+type manifestPSR4 struct {
 	Autoload struct {
 		PSR4 map[string]json.RawMessage `json:"psr-4"`
 	} `json:"autoload"`
-	Config struct {
-		VendorDir string `json:"vendor-dir"`
-	} `json:"config"`
 }
 
-func (p Project) manifest() (manifest, error) {
-	var m manifest
-	data, err := os.ReadFile(p.Path(Manifest))
-	if errors.Is(err, fs.ErrNotExist) {
-		return m, nil
-	}
-	if err == nil {
-		err = json.Unmarshal(data, &m)
-	}
-	return m, err
-}
-
-func (p Project) Vendor(lookupEnv func(string) (string, bool)) (string, error) {
-	if dir, ok := lookupEnv(EnvVendorDir); ok && dir != token.TextNone {
-		return p.Path(dir), nil
-	}
-	m, err := p.manifest()
+func readPSR4(path string) (map[string][]string, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return p.Path(VendorDir), fmt.Errorf(errVendor, p.Path(Manifest), err)
+		return nil, err
 	}
-	if m.Config.VendorDir != token.TextNone {
-		return p.Path(m.Config.VendorDir), nil
-	}
-	return p.Path(VendorDir), nil
-}
-
-func (p Project) psr4() (map[string][]string, error) {
-	m, err := p.manifest()
-	if err != nil {
+	var m manifestPSR4
+	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, err
 	}
 	out := make(map[string][]string, len(m.Autoload.PSR4))
@@ -135,36 +149,28 @@ func (p Project) psr4() (map[string][]string, error) {
 	return out, nil
 }
 
-func (p Project) Namespace() (string, bool, error) {
-	psr4, err := p.psr4()
-	if err != nil {
-		return token.TextNone, false, fmt.Errorf(errNamespace, p.Path(Manifest), err)
-	}
+func (p Project) Namespace(c Composer) (string, bool) {
 	app := p.Path(AppDir)
-	for _, namespace := range slices.Sorted(maps.Keys(psr4)) {
-		if slices.ContainsFunc(psr4[namespace], func(dir string) bool { return p.Path(dir) == app }) {
-			return namespace, true, nil
+	for _, namespace := range slices.Sorted(maps.Keys(c.psr4)) {
+		if slices.ContainsFunc(c.psr4[namespace], func(dir string) bool { return filepath.Join(c.Dir, dir) == app }) {
+			return namespace, true
 		}
 	}
-	return token.TextNone, false, nil
+	return token.TextNone, false
 }
 
-func (p Project) SourceRoots() ([]string, error) {
+func (p Project) SourceRoots(c Composer) []string {
 	roots := []string{p.Path(AppDir)}
-	psr4, err := p.psr4()
-	if err != nil {
-		return roots, fmt.Errorf(errManifest, p.Path(Manifest), err)
-	}
-	for _, dirs := range psr4 {
+	for _, dirs := range c.psr4 {
 		for _, d := range dirs {
-			root := p.Path(d)
+			root := filepath.Join(c.Dir, d)
 			if inProject(p.Dir, root) {
 				roots = append(roots, root)
 			}
 		}
 	}
 	slices.Sort(roots)
-	return slices.Compact(roots), nil
+	return slices.Compact(roots)
 }
 
 func inProject(dir, root string) bool {

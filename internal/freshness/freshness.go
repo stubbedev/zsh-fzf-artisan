@@ -1,7 +1,7 @@
 package freshness
 
 import (
-	"errors"
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -25,7 +25,7 @@ const (
 
 var (
 	commandFiles = []string{
-		project.Manifest, autoload.Lockfile, project.ConsoleRoutes, project.BootstrapApp,
+		project.ConsoleRoutes, project.BootstrapApp,
 		project.BootstrapProviders, project.ConsoleKernel, discover.EnvFile,
 	}
 	commandDirs = []string{project.ConfigDir}
@@ -107,16 +107,27 @@ func modTime(path string) (time.Time, bool) {
 	return info.ModTime(), true
 }
 
-func installed(p project.Project, lookupEnv func(string) (string, bool)) (string, error) {
-	vendor, err := p.Vendor(lookupEnv)
-	return autoload.InstalledPath(vendor), err
+type Commands struct {
+	Newest      time.Time
+	ConsoleDirs []string
 }
 
-func CommandSources(p project.Project, lookupEnv func(string) (string, bool), w *walk.Walker) (time.Time, error) {
+func (c Commands) Stale(defsAt int64, consoleDirs []byte) bool {
+	return c.Newest.UnixNano() > defsAt || !bytes.Equal(EncodeConsoleDirs(c.ConsoleDirs), consoleDirs)
+}
+
+func EncodeConsoleDirs(dirs []string) []byte {
+	var enc cache.Encoder
+	enc.Strings(dirs)
+	return enc.Bytes()
+}
+
+func CommandSources(p project.Project, c project.Composer, w *walk.Walker) Commands {
 	n := newNewest()
 	n.file(p.Artisan)
-	generatedFiles, vendorErr := generatedPaths(p, lookupEnv)
-	for _, path := range generatedFiles {
+	n.file(c.Manifest)
+	n.file(c.Lock)
+	for _, path := range autoload.GeneratedPaths(c.Vendor) {
 		n.file(path)
 	}
 	for _, rel := range commandFiles {
@@ -125,18 +136,17 @@ func CommandSources(p project.Project, lookupEnv func(string) (string, bool), w 
 	for _, rel := range commandDirs {
 		n.tree(w, p.Path(rel))
 	}
-	roots, err := p.SourceRoots()
-	for _, dir := range w.ConsoleDirs(roots) {
+	dirs := w.ConsoleDirs(p.SourceRoots(c))
+	for _, dir := range dirs {
 		n.walk(func() { n.tree(w, dir) })
 	}
 	n.offer(gitHeadTime(p.Dir))
-	return n.result(), errors.Join(vendorErr, err)
+	return Commands{Newest: n.result(), ConsoleDirs: dirs}
 }
 
-func CatalogSources(p project.Project, lookupEnv func(string) (string, bool), w *walk.Walker) (time.Time, error) {
+func CatalogSources(p project.Project, c project.Composer, w *walk.Walker) time.Time {
 	n := newNewest()
-	installedJSON, err := installed(p, lookupEnv)
-	n.file(installedJSON)
+	n.file(autoload.InstalledPath(c.Vendor))
 	for _, rel := range catalogDirs {
 		n.tree(w, p.Path(rel))
 	}
@@ -145,7 +155,7 @@ func CatalogSources(p project.Project, lookupEnv func(string) (string, bool), w 
 	}
 	n.offer(modTime(p.Dir))
 	n.offer(gitHeadTime(p.Dir))
-	return n.result(), err
+	return n.result()
 }
 
 func gitHeadTime(dir string) (time.Time, bool) {
@@ -172,12 +182,6 @@ func gitHeadTime(dir string) (time.Time, bool) {
 	return modTime(filepath.Join(gitdir, gitHead))
 }
 
-func AutoloadSources(p project.Project, lookupEnv func(string) (string, bool)) ([]string, error) {
-	generatedFiles, err := generatedPaths(p, lookupEnv)
-	return append([]string{p.Path(project.Manifest), p.Path(autoload.Lockfile)}, generatedFiles...), err
-}
-
-func generatedPaths(p project.Project, lookupEnv func(string) (string, bool)) ([]string, error) {
-	vendor, err := p.Vendor(lookupEnv)
-	return autoload.GeneratedPaths(vendor), err
+func AutoloadSources(c project.Composer) []string {
+	return append([]string{c.Manifest, c.Lock}, autoload.GeneratedPaths(c.Vendor)...)
 }

@@ -106,11 +106,11 @@ func detectSail(env Env, p project.Project) (string, bool, error) {
 	if _, err := env.LookPath(docker); err != nil {
 		return token.TextNone, false, nil
 	}
-	vendor, err := p.Vendor(env.LookupEnv)
+	c, err := p.Composer(env.LookupEnv)
 	if err != nil {
 		return token.TextNone, false, fmt.Errorf(errSailVendor, err)
 	}
-	sail := filepath.Join(vendor, filepath.FromSlash(SailScript))
+	sail := filepath.Join(c.Vendor, filepath.FromSlash(SailScript))
 	if _, err := env.LookPath(sail); err != nil {
 		return token.TextNone, false, nil
 	}
