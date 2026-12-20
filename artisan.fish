@@ -43,6 +43,15 @@ if test -f $__artisan_plugin_dir/update-binary.sh
     disown 2>/dev/null
 end
 
+function __artisan_parent --description 'echo the directory holding a path, without external tools'
+    set -l parts (string split --right --max 1 / -- $argv[1])
+    if test -n "$parts[1]"
+        echo $parts[1]
+    else
+        echo /
+    end
+end
+
 function __artisan_find --description 'echo path of the nearest artisan file'
     set -l dir $PWD
     while true
@@ -51,7 +60,7 @@ function __artisan_find --description 'echo path of the nearest artisan file'
             return 0
         end
         test "$dir" = / ; and return 1
-        set dir (dirname $dir)
+        set dir (__artisan_parent $dir)
     end
 end
 
@@ -60,7 +69,7 @@ set -g __artisan_warmed
 function __artisan_prewarm --on-variable PWD
     set -l bin (__artisan_bin); or return
     set -l artisan_path (__artisan_find); or return
-    set -l root (dirname $artisan_path)
+    set -l root (__artisan_parent $artisan_path)
     contains -- $root $__artisan_warmed; and return
     set -a __artisan_warmed $root
     $bin refresh --cwd $root >/dev/null 2>&1 &
