@@ -140,9 +140,29 @@ func valueFlags(cmd *console.Command) flagOptions {
 	return out
 }
 
+type Candidate struct {
+	Value       string
+	Description string
+}
+
+func Plain(values []string) []Candidate {
+	out := make([]Candidate, len(values))
+	for i, v := range values {
+		out[i].Value = v
+	}
+	return out
+}
+
+func (c Candidate) describedOr(hint string) string {
+	if c.Description != token.TextNone {
+		return c.Description
+	}
+	return hint
+}
+
 type Values interface {
-	Static(ref console.Ref) []string
-	Native(key string) []string
+	Static(ref console.Ref) []Candidate
+	Native(key string) []Candidate
 }
 
 func Commands(commands []console.Command) []byte {
@@ -286,10 +306,10 @@ func (l *line) title(multi bool, title string) {
 	l.b.WriteByte(token.CharNewline)
 }
 
-func (l *line) reserve(values []string, perItem int) {
+func (l *line) reserve(values []Candidate, perItem int) {
 	n := len(values) * perItem
 	for _, v := range values {
-		n += len(v)
+		n += len(v.Value) + len(v.Description)
 	}
 	l.b.Grow(n)
 }
@@ -311,7 +331,7 @@ func Args(l Line, cmd *console.Command, values Values) []byte {
 	current := l.Current
 	optionish := strings.HasPrefix(current, console.ShortcutPrefix)
 
-	optionValues := func(o *console.Option) []string {
+	optionValues := func(o *console.Option) []Candidate {
 		if v := values.Static(console.Ref{Kind: console.KindOption, Name: o.Name}); len(v) > 0 {
 			return v
 		}
@@ -328,7 +348,7 @@ func Args(l Line, cmd *console.Command, values Values) []byte {
 					out.title(o.Multiple, titlePrefix+flag)
 					out.reserve(vals, 2*len(flag)+len(valueFor)+len(o.Name)+3)
 					for _, v := range vals {
-						out.item(flag, console.ValueSeparator, v, valueFor+o.Name)
+						out.item(flag, console.ValueSeparator, v.Value, v.describedOr(valueFor+o.Name))
 					}
 				case PathLike(o.Name):
 					out.title(false, titlePrefix+flag)
@@ -346,7 +366,7 @@ func Args(l Line, cmd *console.Command, values Values) []byte {
 			case len(vals) > 0:
 				out.reserve(vals, len(valueFor)+len(o.Name)+2)
 				for _, v := range vals {
-					out.item(v, valueFor+o.Name)
+					out.item(v.Value, v.describedOr(valueFor+o.Name))
 				}
 			case PathLike(o.Name):
 				out.item(filesDirective)
@@ -375,12 +395,12 @@ func Args(l Line, cmd *console.Command, values Values) []byte {
 		out.reserve(vals, len(argValueOpen)+len(a.Name)+len(argValueClose)+2)
 		for _, v := range vals {
 			emitted = true
-			out.item(v, argValueOpen+a.Name+argValueClose)
+			out.item(v.Value, v.describedOr(argValueOpen+a.Name+argValueClose))
 		}
 	}
 	if !emitted && firstEmpty != token.TextNone && !optionish {
 		for _, v := range values.Native(nativeArgumentPrefix + firstEmpty) {
-			out.item(v, argValueOpen+firstEmpty+argValueClose)
+			out.item(v.Value, v.describedOr(argValueOpen+firstEmpty+argValueClose))
 		}
 	}
 	if positionalOnly {

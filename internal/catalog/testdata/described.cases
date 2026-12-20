@@ -1,0 +1,4 @@
+# value  description ("" for none)
+app.name   "Laravel"
+app.debug  ""
+"a b"      "with spaces in both"

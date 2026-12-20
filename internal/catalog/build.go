@@ -13,6 +13,7 @@ import (
 	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
@@ -78,17 +79,21 @@ func (b *builder) parse(path string, use func(*phpsrc.File)) {
 
 type source struct {
 	sets  []Set
-	build func(b *builder, in Inputs) [][]string
+	build func(b *builder, in Inputs) [][]complete.Candidate
 }
 
 func one(s Set, build func(b *builder, in Inputs) []string) source {
-	return source{[]Set{s}, func(b *builder, in Inputs) [][]string { return [][]string{build(b, in)} }}
+	return described(s, func(b *builder, in Inputs) []complete.Candidate { return complete.Plain(build(b, in)) })
+}
+
+func described(s Set, build func(b *builder, in Inputs) []complete.Candidate) source {
+	return source{[]Set{s}, func(b *builder, in Inputs) [][]complete.Candidate { return [][]complete.Candidate{build(b, in)} }}
 }
 
 func two(first, second Set, build func(b *builder, in Inputs) ([]string, []string)) source {
-	return source{[]Set{first, second}, func(b *builder, in Inputs) [][]string {
+	return source{[]Set{first, second}, func(b *builder, in Inputs) [][]complete.Candidate {
 		x, y := build(b, in)
-		return [][]string{x, y}
+		return [][]complete.Candidate{complete.Plain(x), complete.Plain(y)}
 	}}
 }
 
@@ -132,7 +137,7 @@ func Build(in Inputs) (*Catalog, error) {
 	return c, errors.Join(b.errs...)
 }
 
-func BuildSet(in Inputs, s Set) ([]string, error) {
+func BuildSet(in Inputs, s Set) ([]complete.Candidate, error) {
 	b := &builder{}
 	for _, src := range sources() {
 		if i := slices.Index(src.sets, s); i >= 0 {

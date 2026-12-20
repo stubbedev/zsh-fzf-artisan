@@ -32,7 +32,7 @@ type valueSource struct {
 	values  []byte
 }
 
-func (v *valueSource) Static(ref console.Ref) []string {
+func (v *valueSource) Static(ref console.Ref) []complete.Candidate {
 	if names, ok := v.commandNames(ref); ok {
 		return names
 	}
@@ -40,7 +40,7 @@ func (v *valueSource) Static(ref console.Ref) []string {
 	if !v.s.snap.HasValues() {
 		values = v.values
 	}
-	out := extract.Lookup(values, v.command, ref)
+	out := complete.Plain(extract.Lookup(values, v.command, ref))
 	set, ok := catalog.For(v.command, ref)
 	if !ok {
 		return out
@@ -50,18 +50,18 @@ func (v *valueSource) Static(ref console.Ref) []string {
 		return known
 	}
 	seen := make(map[string]struct{}, len(out))
-	for _, value := range out {
-		seen[value] = struct{}{}
+	for _, c := range out {
+		seen[c.Value] = struct{}{}
 	}
-	for _, value := range known {
-		if _, dup := seen[value]; !dup {
-			out = append(out, value)
+	for _, c := range known {
+		if _, dup := seen[c.Value]; !dup {
+			out = append(out, c)
 		}
 	}
 	return out
 }
 
-func (v *valueSource) catalogValues(set catalog.Set) []string {
+func (v *valueSource) catalogValues(set catalog.Set) []complete.Candidate {
 	if v.s.snap.HasCatalog() {
 		return catalog.Values(v.s.snap.Catalog, set)
 	}
@@ -75,20 +75,20 @@ func (v *valueSource) catalogValues(set catalog.Set) []string {
 	return values
 }
 
-func (v *valueSource) commandNames(ref console.Ref) ([]string, bool) {
+func (v *valueSource) commandNames(ref console.Ref) ([]complete.Candidate, bool) {
 	if ref.Kind != console.KindArgument {
 		return nil, false
 	}
 	switch {
 	case ref.Name == argCommandName && (v.command == console.HelpCommand || v.command == console.ListCommand):
-		return complete.Names(v.s.snap.Commands), true
+		return complete.Plain(complete.Names(v.s.snap.Commands)), true
 	case ref.Name == argNamespace && v.command == console.ListCommand:
-		return append([]string{globalNamespace}, complete.Namespaces(v.s.snap.Commands)...), true
+		return complete.Plain(append([]string{globalNamespace}, complete.Namespaces(v.s.snap.Commands)...)), true
 	}
 	return nil, false
 }
 
-func (v *valueSource) Native(key string) []string {
+func (v *valueSource) Native(key string) []complete.Candidate {
 	e := v.s.e
 	if !e.cfg.Native {
 		return nil
@@ -100,7 +100,7 @@ func (v *valueSource) Native(key string) []string {
 			for record := range snapshot.Records(data) {
 				cached = append(cached, string(record))
 			}
-			return cached
+			return complete.Plain(cached)
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), nativeTimeout)
@@ -118,5 +118,5 @@ func (v *valueSource) Native(key string) []string {
 	}
 	v.s.warn(e.cfg.Cache.Ensure())
 	v.s.warn(cache.WriteAtomic(path, b))
-	return values
+	return complete.Plain(values)
 }

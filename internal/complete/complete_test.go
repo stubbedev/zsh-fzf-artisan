@@ -79,8 +79,11 @@ type fakeValues struct {
 	native map[string][]string
 }
 
-func (f fakeValues) Static(ref console.Ref) []string { return f.static[ref] }
-func (f fakeValues) Native(key string) []string      { return f.native[key] }
+func (f fakeValues) Static(ref console.Ref) []complete.Candidate {
+	return complete.Plain(f.static[ref])
+}
+
+func (f fakeValues) Native(key string) []complete.Candidate { return complete.Plain(f.native[key]) }
 
 func readValues(tb testing.TB, name string) fakeValues {
 	tb.Helper()

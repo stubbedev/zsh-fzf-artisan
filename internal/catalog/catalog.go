@@ -6,6 +6,7 @@ import (
 
 	"github.com/stubbedev/php-parser-go/token"
 
+	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/snapshot"
 )
@@ -228,7 +229,7 @@ func forName(command string, ref console.Ref) (Set, bool) {
 	return 0, false
 }
 
-type Catalog [numSets][]string
+type Catalog [numSets][]complete.Candidate
 
 const (
 	header    = "# catalog\n"
@@ -241,19 +242,23 @@ func (c *Catalog) Encode() []byte {
 	b.WriteString(header)
 	for s := range numSets {
 		for _, v := range c[s] {
-			if strings.ContainsAny(v, snapshot.FieldBreaks) || v == token.TextNone {
+			if strings.ContainsAny(v.Value, snapshot.FieldBreaks) || v.Value == token.TextNone {
 				continue
 			}
 			b.WriteString(tags[s])
 			b.WriteString(separator)
-			b.WriteString(v)
+			b.WriteString(v.Value)
+			if v.Description != token.TextNone && !strings.ContainsAny(v.Description, snapshot.FieldBreaks) {
+				b.WriteString(separator)
+				b.WriteString(v.Description)
+			}
 			b.WriteString(newline)
 		}
 	}
 	return []byte(b.String())
 }
 
-func Values(data []byte, s Set) []string {
+func Values(data []byte, s Set) []complete.Candidate {
 	prefix := []byte(tags[s] + separator)
 	start := 0
 	for {
@@ -277,9 +282,10 @@ func Values(data []byte, s Set) []string {
 		end += next + 1
 	}
 	block := string(data[start:end])
-	out := make([]string, 0, strings.Count(block, newline))
+	out := make([]complete.Candidate, 0, strings.Count(block, newline))
 	for line := range strings.SplitSeq(strings.TrimSuffix(block, newline), newline) {
-		out = append(out, line[len(prefix):])
+		value, description, _ := strings.Cut(line[len(prefix):], separator)
+		out = append(out, complete.Candidate{Value: value, Description: description})
 	}
 	return out
 }
