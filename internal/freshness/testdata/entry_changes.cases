@@ -15,7 +15,8 @@ commands  remove  app/Console/Kernel.php          ""                  true
 commands  create  config/cache.php                ""                  true
 commands  create  README.md                       ""                  false
 commands  rename  phpunit.xml                     phpunit.xml.dist    false
-commands  create  vendor/composer/autoload_real.php ""                false
+commands  create  vendor/composer/autoload_real.php ""                true
+commands  create  vendor/composer/autoload_classmap.php ""            true
 catalog   remove  .env.testing                    ""                  true
 catalog   rename  .env.testing                    .env.staging        true
 catalog   create  .env.staging                    ""                  true

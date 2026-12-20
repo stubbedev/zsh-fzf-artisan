@@ -27,7 +27,13 @@ const (
 
 	composerDir   = "composer"
 	installedName = "installed.json"
-	Lockfile      = "composer.lock"
+
+	autoloadPSR4     = "autoload_psr4.php"
+	autoloadPSR0     = "autoload_namespaces.php"
+	autoloadClassMap = "autoload_classmap.php"
+	autoloadStatic   = "autoload_static.php"
+	autoloadReal     = "autoload_real.php"
+	Lockfile         = "composer.lock"
 
 	errLoad      = "loading composer autoload for %s: %w"
 	errInstalled = "reading %s: %w"
@@ -282,4 +288,14 @@ func decodePackages(data string) ([]Package, error) {
 
 func InstalledPath(vendorDir string) string {
 	return filepath.Join(vendorDir, composerDir, installedName)
+}
+
+var generated = []string{installedName, autoloadPSR4, autoloadPSR0, autoloadClassMap, autoloadStatic, autoloadReal}
+
+func GeneratedPaths(vendorDir string) []string {
+	out := make([]string, len(generated))
+	for i, name := range generated {
+		out[i] = filepath.Join(vendorDir, composerDir, name)
+	}
+	return out
 }

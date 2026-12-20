@@ -20,10 +20,6 @@ const (
 	gitDir       = ".git"
 	gitHead      = "HEAD"
 	gitdirPrefix = "gitdir:"
-
-	autoloadPSR4     = "autoload_psr4.php"
-	autoloadPSR0     = "autoload_namespaces.php"
-	autoloadClassMap = "autoload_classmap.php"
 )
 
 var (
@@ -32,7 +28,6 @@ var (
 		project.BootstrapProviders, project.ConsoleKernel, discover.EnvFile,
 	}
 	commandDirs = []string{project.ConfigDir}
-	generated   = []string{autoloadPSR4, autoloadPSR0, autoloadClassMap}
 	catalogDirs = []string{
 		project.ConfigDir, project.TestsDir, project.MigrationsDir, project.SeedersDir, project.ModelsDir, project.ProvidersDir, project.EventsDir, project.RoutesDir,
 	}
@@ -117,8 +112,10 @@ func installed(p project.Project, lookupEnv func(string) (string, bool)) (string
 func CommandSources(p project.Project, lookupEnv func(string) (string, bool)) (time.Time, error) {
 	n := newNewest()
 	n.file(p.Artisan)
-	installedJSON, vendorErr := installed(p, lookupEnv)
-	n.file(installedJSON)
+	generatedFiles, vendorErr := generatedPaths(p, lookupEnv)
+	for _, path := range generatedFiles {
+		n.file(path)
+	}
 	for _, rel := range commandFiles {
 		n.file(p.Path(rel))
 	}
@@ -189,10 +186,11 @@ func gitHeadTime(dir string) (time.Time, bool) {
 }
 
 func AutoloadSources(p project.Project, lookupEnv func(string) (string, bool)) ([]string, error) {
-	installedJSON, err := installed(p, lookupEnv)
-	out := []string{p.Path(project.Manifest), p.Path(autoload.Lockfile), installedJSON}
-	for _, name := range generated {
-		out = append(out, filepath.Join(filepath.Dir(installedJSON), name))
-	}
-	return out, err
+	generatedFiles, err := generatedPaths(p, lookupEnv)
+	return append([]string{p.Path(project.Manifest), p.Path(autoload.Lockfile)}, generatedFiles...), err
+}
+
+func generatedPaths(p project.Project, lookupEnv func(string) (string, bool)) ([]string, error) {
+	vendor, err := p.Vendor(lookupEnv)
+	return autoload.GeneratedPaths(vendor), err
 }
