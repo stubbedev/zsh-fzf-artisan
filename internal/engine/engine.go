@@ -10,6 +10,7 @@ import (
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
 )
 
@@ -33,14 +34,14 @@ const (
 type Spawner func(args []string) error
 
 type Config struct {
-	Cache     cache.Dir
-	Version   string
-	PHP       php.Runner
-	Native    Native
-	Now       func() time.Time
-	Spawn     Spawner
-	Warn      func(error)
-	LookupEnv func(string) (string, bool)
+	Cache   cache.Dir
+	Version string
+	PHP     php.Runner
+	Native  Native
+	Now     func() time.Time
+	Spawn   Spawner
+	Warn    func(error)
+	Env     hostenv.Env
 }
 
 type Engine struct{ cfg Config }

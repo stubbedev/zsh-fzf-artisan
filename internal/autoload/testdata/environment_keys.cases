@@ -1,0 +1,11 @@
+# variable set on top of an isolated COMPOSER_HOME  its value  whether the autoload key changes
+COMPOSER             other.json      true
+COMPOSER_VENDOR_DIR  lib/deps        true
+COMPOSER_HOME        home            true
+COMPOSER_CACHE_DIR   cache           true
+COMPOSER_AUTH        secret-token    true
+HOME                 home            true
+XDG_RUNTIME_DIR      run             true
+XDG_CONFIG_HOME      config          true
+TERM                 xterm           false
+COMPOSERX            other           false

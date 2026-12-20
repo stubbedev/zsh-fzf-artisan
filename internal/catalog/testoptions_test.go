@@ -16,6 +16,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv/hostenvtest"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
 )
@@ -34,7 +35,7 @@ const (
 
 func runnerInputs(t *testing.T, dir string) catalog.Inputs {
 	t.Helper()
-	a := autoload.New(dir, os.LookupEnv, &cache.Memo{})
+	a := autoload.New(dir, hostenvtest.Isolated(t, nil).Composer(), &cache.Memo{})
 	packages, err := a.Packages()
 	if err != nil {
 		t.Fatal(err)

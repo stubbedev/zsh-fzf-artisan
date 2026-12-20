@@ -16,6 +16,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/discover"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv/hostenvtest"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
@@ -38,9 +39,7 @@ const (
 	errSources  = "sources:\n%v\nwant:\n%v"
 )
 
-func noEnv(string) (string, bool) { return token.TextNone, false }
-
-func discoverFixture(t *testing.T, rel string, lookupEnv func(string) (string, bool)) (string, discover.Result) {
+func discoverFixture(t *testing.T, rel string, vars map[string]string) (string, discover.Result) {
 	t.Helper()
 	dir, err := filepath.Abs(rel)
 	if err != nil {
@@ -50,18 +49,19 @@ func discoverFixture(t *testing.T, rel string, lookupEnv func(string) (string, b
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := p.Composer(os.LookupEnv)
+	env := hostenvtest.Isolated(t, vars)
+	c, err := p.Composer(env.Composer())
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := autoload.New(p.Dir, os.LookupEnv, &cache.Memo{})
+	a := autoload.New(p.Dir, env.Composer(), &cache.Memo{})
 	packages, err := a.Packages()
 	if err != nil {
 		t.Fatal(err)
 	}
 	lib := phpsrc.NewLibrary(a)
 	defer lib.Close()
-	got, err := discover.Discover(discover.Inputs{Project: p, Composer: c, Packages: packages, Library: lib, Walker: walk.New(&cache.Memo{}), LookupEnv: lookupEnv})
+	got, err := discover.Discover(discover.Inputs{Project: p, Composer: c, Packages: packages, Library: lib, Walker: walk.New(&cache.Memo{}), LookupEnv: env.Lookup})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func decodeList(t *testing.T, path string) []console.Command {
 func TestDiscoverApplicationOptions(t *testing.T) {
 	t.Parallel()
 
-	_, got := discoverFixture(t, applicationDir, noEnv)
+	_, got := discoverFixture(t, applicationDir, nil)
 	if want := decodeList(t, applicationCommands); !reflect.DeepEqual(got.Commands, want) {
 		t.Errorf(errCommands, got.Commands, want)
 	}
@@ -93,7 +93,7 @@ func TestDiscoverApplicationOptions(t *testing.T) {
 func TestDiscover(t *testing.T) {
 	t.Parallel()
 
-	dir, got := discoverFixture(t, projectDir, noEnv)
+	dir, got := discoverFixture(t, projectDir, nil)
 	want := decodeList(t, commandsFile)
 	for i := range want {
 		want[i].Options = console.WithGlobals(want[i].Options, console.GlobalOptions)
@@ -128,10 +128,7 @@ func TestDiscoverPrefersProcessEnvironmentOverDotenv(t *testing.T) {
 	for _, c := range casefile.Fixed(t, processEnvCases, processEnvFields) {
 		env[c[0]] = c[1]
 	}
-	_, got := discoverFixture(t, applicationDir, func(name string) (string, bool) {
-		v, ok := env[name]
-		return v, ok
-	})
+	_, got := discoverFixture(t, applicationDir, env)
 	names := make([]string, len(got.Commands))
 	for i, c := range got.Commands {
 		names[i] = c.Name

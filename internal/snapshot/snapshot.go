@@ -77,7 +77,7 @@ type Snapshot struct {
 	Runtime      []byte
 	Migrations   []byte
 	Globals      []byte
-	ConsoleDirs  []byte
+	Watched      []byte
 	Env          []byte
 }
 
@@ -88,7 +88,7 @@ func (s *Snapshot) HasRuntime() bool    { return s.RuntimeAt != 0 }
 func (s *Snapshot) HasMigrations() bool { return s.MigrationsAt != 0 }
 
 func (s *Snapshot) Encode() []byte {
-	parts := [sections][]byte{s.Commands, s.Defs, s.Values, s.Catalog, s.Runtime, s.Migrations, s.Globals, s.ConsoleDirs, s.Env}
+	parts := [sections][]byte{s.Commands, s.Defs, s.Values, s.Catalog, s.Runtime, s.Migrations, s.Globals, s.Watched, s.Env}
 	var b bytes.Buffer
 	size := len(magic) + 128
 	for _, p := range parts {
@@ -151,7 +151,7 @@ func Decode(data []byte) (Snapshot, error) {
 	}
 	return Snapshot{
 		Origin: origin, DefsAt: nums[1], ValuesAt: nums[2], CatalogAt: nums[3], RuntimeAt: nums[4], MigrationsAt: nums[5],
-		Commands: parts[0], Defs: parts[1], Values: parts[2], Catalog: parts[3], Runtime: parts[4], Migrations: parts[5], Globals: parts[6], ConsoleDirs: parts[7], Env: parts[8],
+		Commands: parts[0], Defs: parts[1], Values: parts[2], Catalog: parts[3], Runtime: parts[4], Migrations: parts[5], Globals: parts[6], Watched: parts[7], Env: parts[8],
 	}, nil
 }
 

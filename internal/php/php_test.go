@@ -16,6 +16,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv/hostenvtest"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
@@ -135,7 +136,7 @@ func TestResolve(t *testing.T) {
 			}
 		}
 		env := php.Env{
-			LookupEnv: func(name string) (string, bool) { v, ok := c.Env[name]; return v, ok },
+			Vars: hostenvtest.Isolated(t, c.Env),
 			LookPath: func(name string) (string, error) {
 				if filepath.IsAbs(name) {
 					_, err := os.Stat(name)
@@ -206,8 +207,8 @@ func TestCommandLineRunsPHPWithErrorsOnStderr(t *testing.T) {
 	}
 	line := strings.ReplaceAll(casefile.Strings(t, commandLine)[0], scriptMarker, php.Join([]string{script}))
 	env := php.Env{
-		LookupEnv: func(name string) (string, bool) { return line, name == php.EnvCommand },
-		LookPath:  func(string) (string, error) { return token.TextNone, os.ErrNotExist },
+		Vars:     hostenvtest.Isolated(t, map[string]string{php.EnvCommand: line}),
+		LookPath: func(string) (string, error) { return token.TextNone, os.ErrNotExist },
 	}
 	out, err := php.Configured{Env: env}.Artisan(t.Context(), project.Project{Dir: dir}, listArg)
 	if err != nil {

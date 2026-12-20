@@ -11,6 +11,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv/hostenvtest"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
@@ -55,7 +56,7 @@ func caseDir(t *testing.T, name string) string {
 
 func extractCase(t *testing.T, dir string) []byte {
 	t.Helper()
-	a := autoload.New(dir, os.LookupEnv, &cache.Memo{})
+	a := autoload.New(dir, hostenvtest.Isolated(t, nil).Composer(), &cache.Memo{})
 	lib := phpsrc.NewLibrary(a)
 	defer lib.Close()
 	var sources []extract.Source
@@ -85,7 +86,7 @@ func TestDependenciesIncludeResolvedClasses(t *testing.T) {
 			t.Parallel()
 
 			dir := caseDir(t, c[0])
-			a := autoload.New(dir, os.LookupEnv, &cache.Memo{})
+			a := autoload.New(dir, hostenvtest.Isolated(t, nil).Composer(), &cache.Memo{})
 			lib := phpsrc.NewLibrary(a)
 			defer lib.Close()
 			extract.Extract(lib, []extract.Source{{Path: filepath.Join(dir, c[1])}})

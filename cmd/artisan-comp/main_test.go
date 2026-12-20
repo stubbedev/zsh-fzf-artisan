@@ -12,6 +12,7 @@ import (
 	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv/hostenvtest"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
@@ -48,10 +49,11 @@ func TestParse(t *testing.T) {
 	}
 }
 
-func invocationEnv(command string) php.Env {
+func invocationEnv(t *testing.T, command string) php.Env {
+	t.Helper()
 	return php.Env{
-		LookupEnv: func(name string) (string, bool) { return command, name == php.EnvCommand },
-		LookPath:  func(name string) (string, error) { return name, nil },
+		Vars:     hostenvtest.Isolated(t, map[string]string{php.EnvCommand: command}),
+		LookPath: func(name string) (string, error) { return name, nil },
 	}
 }
 
@@ -86,7 +88,7 @@ func TestInvocationPrintsTheProjectAndTheResolvedCommand(t *testing.T) {
 			want[i] = strings.ReplaceAll(w, projectMarker, dir)
 		}
 		var out bytes.Buffer
-		err := writeInvocation(invocationEnv(c[0]), sub, nil, &out)
+		err := writeInvocation(invocationEnv(t, c[0]), sub, nil, &out)
 		words, terminated := printedWords(out.String())
 		if err != nil || !terminated || !slices.Equal(words, want) {
 			t.Errorf(errInvocationWords, php.EnvCommand, c[0], out.String(), err, want)
@@ -105,7 +107,7 @@ func TestInvocationRewritesPathsTypedInASubdirectory(t *testing.T) {
 	for _, c := range casefile.Fixed(t, rewriteCases, rewriteFields) {
 		dir := filepath.Join(root, c[0])
 		var out bytes.Buffer
-		err := writeInvocation(invocationEnv(token.TextNone), dir, []string{c[1]}, &out)
+		err := writeInvocation(invocationEnv(t, token.TextNone), dir, []string{c[1]}, &out)
 		words, terminated := printedWords(out.String())
 		if want := append(slices.Clone(prefix), c[2]); err != nil || !terminated || !slices.Equal(words, want) {
 			t.Errorf(errRewrite, c[0], c[1], out.String(), err, want)
@@ -117,10 +119,10 @@ func TestInvocationFailsWithoutAProjectOrACommand(t *testing.T) {
 	t.Parallel()
 
 	_, sub := invocationProject(t)
-	if err := writeInvocation(invocationEnv(quoteMissing), sub, nil, &bytes.Buffer{}); !errors.Is(err, php.ErrUnterminatedQuote) {
+	if err := writeInvocation(invocationEnv(t, quoteMissing), sub, nil, &bytes.Buffer{}); !errors.Is(err, php.ErrUnterminatedQuote) {
 		t.Errorf(errInvocationProblem, php.EnvCommand, err, php.ErrUnterminatedQuote)
 	}
-	if err := writeInvocation(invocationEnv(token.TextNone), t.TempDir(), nil, &bytes.Buffer{}); !errors.Is(err, project.ErrNotFound) {
+	if err := writeInvocation(invocationEnv(t, token.TextNone), t.TempDir(), nil, &bytes.Buffer{}); !errors.Is(err, project.ErrNotFound) {
 		t.Errorf(errInvocationProblem, project.ArtisanFile, err, project.ErrNotFound)
 	}
 }

@@ -50,6 +50,14 @@ func (e *Encoder) Strings(list []string) {
 	}
 }
 
+func (e *Encoder) Settings(list []Setting) {
+	e.Int(len(list))
+	for _, s := range list {
+		e.String(s.Name)
+		e.String(s.Value)
+	}
+}
+
 func (e *Encoder) Bytes() []byte { return e.b }
 
 func (e *Encoder) Reset() { e.b = e.b[:0] }
@@ -134,6 +142,18 @@ func (d *Decoder) Strings() []string {
 	out := make([]string, 0, n)
 	for range n {
 		out = append(out, d.String())
+	}
+	return out
+}
+
+func (d *Decoder) Settings() []Setting {
+	n := d.Len()
+	if n == 0 {
+		return nil
+	}
+	out := make([]Setting, 0, n)
+	for range n {
+		out = append(out, Setting{Name: d.String(), Value: d.String()})
 	}
 	return out
 }

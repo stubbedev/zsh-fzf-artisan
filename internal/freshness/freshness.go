@@ -13,6 +13,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/discover"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
 )
@@ -78,12 +79,28 @@ func (n *newest) result() time.Time {
 }
 
 func (n *newest) file(path string) {
+	if !n.present(path) {
+		n.offer(nearestDir(path))
+	}
+}
+
+func (n *newest) present(path string) bool {
 	change, err := cache.ChangeOf(path)
 	if err != nil {
-		n.offer(nearestDir(path))
-		return
+		return false
 	}
 	n.offerNanos(change.Newest())
+	return true
+}
+
+func (n *newest) presentOf(paths []string) []string {
+	var present []string
+	for _, path := range paths {
+		if n.present(path) {
+			present = append(present, path)
+		}
+	}
+	return present
 }
 
 func (n *newest) tree(w *walk.Walker, dir string) { n.offerNanos(w.Tree(dir).Newest()) }
@@ -108,45 +125,56 @@ func modTime(path string) (time.Time, bool) {
 }
 
 type Commands struct {
-	Newest      time.Time
-	ConsoleDirs []string
+	Newest  time.Time
+	Watched []byte
 }
 
-func (c Commands) Stale(defsAt int64, consoleDirs []byte) bool {
-	return c.Newest.UnixNano() > defsAt || !bytes.Equal(EncodeConsoleDirs(c.ConsoleDirs), consoleDirs)
+func (c Commands) Stale(defsAt int64, watched []byte) bool {
+	return c.Newest.UnixNano() > defsAt || !bytes.Equal(c.Watched, watched)
 }
 
-func EncodeConsoleDirs(dirs []string) []byte {
+func Watched(p project.Project, c project.Composer, consoleDirs []string) []byte {
+	return encodeWatched(consoleDirs, newNewest().presentOf(commandFilesOf(p, c)))
+}
+
+func encodeWatched(consoleDirs, present []string) []byte {
 	var enc cache.Encoder
-	enc.Strings(dirs)
+	enc.Strings(consoleDirs)
+	enc.Strings(present)
 	return enc.Bytes()
 }
 
-func EncodeEnv(names []string, lookupEnv func(string) (string, bool)) []byte {
+func commandFilesOf(p project.Project, c project.Composer) []string {
+	autoloads := AutoloadSources(c)
+	files := make([]string, 0, 1+len(autoloads)+len(commandFiles))
+	files = append(files, p.Artisan)
+	files = append(files, autoloads...)
+	for _, rel := range commandFiles {
+		files = append(files, p.Path(rel))
+	}
+	return files
+}
+
+func EncodeEnv(names []string, env hostenv.Env) []byte {
 	var enc cache.Encoder
 	enc.Strings(names)
 	for _, name := range names {
-		value, set := lookupEnv(name)
+		value, set := env.Lookup(name)
 		enc.Bool(set)
 		enc.String(value)
 	}
+	enc.Settings(autoload.Environment(env))
 	return enc.Bytes()
 }
 
-func EnvChanged(encoded []byte, lookupEnv func(string) (string, bool)) bool {
+func EnvChanged(encoded []byte, env hostenv.Env) bool {
 	names := cache.NewDecoder(string(encoded)).Strings()
-	return !bytes.Equal(EncodeEnv(names, lookupEnv), encoded)
+	return !bytes.Equal(EncodeEnv(names, env), encoded)
 }
 
 func CommandSources(p project.Project, c project.Composer, w *walk.Walker) Commands {
 	n := newNewest()
-	n.file(p.Artisan)
-	for _, path := range AutoloadSources(c) {
-		n.file(path)
-	}
-	for _, rel := range commandFiles {
-		n.file(p.Path(rel))
-	}
+	present := n.presentOf(commandFilesOf(p, c))
 	for _, rel := range commandDirs {
 		n.tree(w, p.Path(rel))
 	}
@@ -155,7 +183,7 @@ func CommandSources(p project.Project, c project.Composer, w *walk.Walker) Comma
 		n.walk(func() { n.tree(w, dir) })
 	}
 	n.offer(gitHeadTime(p.Dir))
-	return Commands{Newest: n.result(), ConsoleDirs: dirs}
+	return Commands{Newest: n.result(), Watched: encodeWatched(dirs, present)}
 }
 
 func CatalogSources(p project.Project, c project.Composer, w *walk.Walker) time.Time {

@@ -132,7 +132,7 @@ func (s *session) saveIfAbsent() error {
 
 func (s *session) composerLayout() project.Composer {
 	if s.composer == nil {
-		c, err := s.project.Composer(s.e.cfg.LookupEnv)
+		c, err := s.project.Composer(s.e.cfg.Env.Composer())
 		s.warn(err)
 		s.composer = &c
 	}
@@ -141,7 +141,7 @@ func (s *session) composerLayout() project.Composer {
 
 func (s *session) autoloadContext() cache.Context {
 	if s.autoloads == nil {
-		s.autoloads = &cache.Context{Files: freshness.AutoloadSources(s.composerLayout()), Env: autoload.Environment(s.e.cfg.LookupEnv)}
+		s.autoloads = &cache.Context{Files: freshness.AutoloadSources(s.composerLayout()), Env: autoload.Environment(s.e.cfg.Env)}
 	}
 	return *s.autoloads
 }
@@ -174,7 +174,7 @@ func (s *session) workspace() (*workspace, error) {
 	if s.ws != nil {
 		return s.ws, nil
 	}
-	a := autoload.New(s.project.Dir, s.e.cfg.LookupEnv, s.openMemo(cache.SuffixAutoloadMemo, s.e.cfg.Now(), s.autoloadContext()))
+	a := autoload.New(s.project.Dir, s.e.cfg.Env.Composer(), s.openMemo(cache.SuffixAutoloadMemo, s.e.cfg.Now(), s.autoloadContext()))
 	packages, err := a.Packages()
 	if err != nil {
 		return nil, err
@@ -195,7 +195,7 @@ func (s *session) discover(start time.Time) (discover.Result, error) {
 		return discover.Result{}, err
 	}
 	memo := s.openMemo(cache.SuffixCommandsMemo, start, s.autoloadContext())
-	result, err := discover.Discover(discover.Inputs{Project: s.project, Composer: s.composerLayout(), Packages: ws.packages, Library: ws.lib, Memo: memo, Walker: s.walker(), LookupEnv: s.e.cfg.LookupEnv})
+	result, err := discover.Discover(discover.Inputs{Project: s.project, Composer: s.composerLayout(), Packages: ws.packages, Library: ws.lib, Memo: memo, Walker: s.walker(), LookupEnv: s.e.cfg.Env.Lookup})
 	s.warn(err)
 	if err := s.abortOnAutoload(); err != nil {
 		return discover.Result{}, err
@@ -218,8 +218,8 @@ func (s *session) staticDefs() error {
 
 func (s *session) setDefs(commands []console.Command, discovered discover.Result, origin snapshot.Origin, at time.Time) {
 	s.snap.Origin = origin
-	s.snap.ConsoleDirs = freshness.EncodeConsoleDirs(discovered.ConsoleDirs)
-	s.snap.Env = freshness.EncodeEnv(discovered.Env, s.e.cfg.LookupEnv)
+	s.snap.Watched = freshness.Watched(s.project, s.composerLayout(), discovered.ConsoleDirs)
+	s.snap.Env = freshness.EncodeEnv(discovered.Env, s.e.cfg.Env)
 	s.snap.Defs = console.Encode(commands)
 	s.snap.Commands = complete.Commands(commands)
 	s.snap.Globals = console.EncodeOptions(console.SharedOptions(commands))

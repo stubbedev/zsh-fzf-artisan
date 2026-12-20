@@ -7,5 +7,5 @@ plain       composer-dev.json  ""           home   composer-dev.json  composer-d
 plain       ""                 third/party  home   composer.json      composer.lock      third/party  ""
 configured  ""                 ""           home   composer.json      composer.lock      lib/deps  ""
 configured  ""                 third/party  ""     composer.json      composer.lock      third/party  ""
-nested      sub/composer.json  ""           ""     sub/composer.json  sub/composer.lock  sub/deps  ""
-nested      $LAYOUT_MANIFEST   ""           ""     sub/composer.json  sub/composer.lock  sub/deps  ""
+nested      sub/composer.json  ""           ""     sub/composer.json  sub/composer.lock  deps  ""
+nested      $LAYOUT_MANIFEST   ""           ""     composer.json      composer.lock      vendor  ""

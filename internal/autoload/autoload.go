@@ -1,6 +1,8 @@
 package autoload
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,11 +13,11 @@ import (
 	"sync"
 
 	"github.com/stubbedev/phpkit/composer"
-	"github.com/stubbedev/phpkit/hostfs"
 	"github.com/stubbedev/phpkit/lexer"
 	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
@@ -28,10 +30,7 @@ const (
 	composerDir   = "composer"
 	installedName = "installed.json"
 
-	EnvVendorDir    = "COMPOSER_VENDOR_DIR"
-	EnvComposerHome = "COMPOSER_HOME"
-	envUserHome     = "HOME"
-	envXDGConfig    = "XDG_CONFIG_HOME"
+	envComposerPrefix = project.EnvManifest + string(rune(token.CharUnderscore))
 
 	errLoad      = "loading composer autoload for %s: %w"
 	errInstalled = "reading %s: %w"
@@ -46,20 +45,23 @@ const (
 
 var present = cache.Stamp{Size: 1}
 
-var composerEnv = []string{project.EnvManifest, EnvVendorDir, EnvComposerHome, envUserHome, envXDGConfig}
-
-func Environment(lookupEnv func(string) (string, bool)) []cache.Setting {
-	out := make([]cache.Setting, len(composerEnv))
-	for i, name := range composerEnv {
-		value, _ := lookupEnv(name)
-		out[i] = cache.Setting{Name: name, Value: value}
+func Environment(env hostenv.Env) []cache.Setting {
+	var out []cache.Setting
+	for name, value := range env.Matching(shapesComposer) {
+		digest := sha256.Sum256([]byte(value))
+		out = append(out, cache.Setting{Name: name, Value: hex.EncodeToString(digest[:])})
 	}
 	return out
 }
 
+func shapesComposer(name string) bool {
+	return name == project.EnvManifest || name == hostenv.Home ||
+		strings.HasPrefix(name, envComposerPrefix) || strings.HasPrefix(name, hostenv.XDGPrefix)
+}
+
 type Autoload struct {
 	projectDir string
-	lookupEnv  func(string) (string, bool)
+	host       composer.Host
 	mu         sync.Mutex
 	memo       *cache.Memo
 	located    map[string]location
@@ -69,8 +71,8 @@ type Autoload struct {
 	err        error
 }
 
-func New(projectDir string, lookupEnv func(string) (string, bool), memo *cache.Memo) *Autoload {
-	return &Autoload{projectDir: projectDir, lookupEnv: lookupEnv, memo: memo, located: map[string]location{}}
+func New(projectDir string, host composer.Host, memo *cache.Memo) *Autoload {
+	return &Autoload{projectDir: projectDir, host: host, memo: memo, located: map[string]location{}}
 }
 
 func (a *Autoload) load() (*composer.Autoload, error) {
@@ -78,7 +80,7 @@ func (a *Autoload) load() (*composer.Autoload, error) {
 		return a.composer, a.err
 	}
 	a.loaded = true
-	c, err := composer.Load(composer.Host{FS: hostfs.OS(), LookupEnv: a.lookupEnv}, a.projectDir)
+	c, err := composer.Load(a.host, a.projectDir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 	case err != nil:

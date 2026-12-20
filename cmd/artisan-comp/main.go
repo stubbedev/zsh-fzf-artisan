@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/stubbedev/phpkit/composer"
 	"github.com/stubbedev/phpkit/token"
 
 	artisan "github.com/stubbedev/zsh-fzf-artisan"
@@ -22,6 +23,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/engine"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
@@ -129,30 +131,31 @@ func run(args []string) int {
 			return 1
 		}
 	}
-	phpEnv := php.Env{LookupEnv: os.LookupEnv, LookPath: exec.LookPath}
+	env := hostenv.New(composer.OSHost())
+	phpEnv := php.Env{Vars: env, LookPath: exec.LookPath}
 	if inv.command == commandInvocation {
 		return report(writeInvocation(phpEnv, inv.cwd, inv.words, os.Stdout))
 	}
-	dir, err := cache.Resolve(os.LookupEnv)
+	dir, err := cache.Resolve(env.Lookup)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	native, err := engine.ParseNative(os.LookupEnv(engine.EnvNative))
+	native, err := engine.ParseNative(env.Lookup(engine.EnvNative))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	}
 	e := engine.New(engine.Config{
-		Cache:     dir,
-		Version:   artisan.Version(),
-		PHP:       php.Configured{Env: phpEnv},
-		Native:    native,
-		Now:       time.Now,
-		Spawn:     spawn,
-		Warn:      func(err error) { fmt.Fprintln(os.Stderr, err) },
-		LookupEnv: os.LookupEnv,
+		Cache:   dir,
+		Version: artisan.Version(),
+		PHP:     php.Configured{Env: phpEnv},
+		Native:  native,
+		Now:     time.Now,
+		Spawn:   spawn,
+		Warn:    func(err error) { fmt.Fprintln(os.Stderr, err) },
+		Env:     env,
 	})
-	req := complete.Request{Words: inv.words, Current: inv.current, Filter: filter()}
+	req := complete.Request{Words: inv.words, Current: inv.current, Filter: filter(env)}
 	switch inv.command {
 	case engine.CommandComplete:
 		return report(e.Complete(inv.cwd, req, os.Stdout))
@@ -201,13 +204,13 @@ func exists(path string) bool {
 	return err == nil
 }
 
-func filter() complete.Filter {
-	name, _ := os.LookupEnv(engine.EnvMatch)
+func filter(env hostenv.Env) complete.Filter {
+	name, _ := env.Lookup(engine.EnvMatch)
 	matching, err := complete.ParseMatching(name)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, errMatch, engine.EnvMatch, err)
 	}
-	word, _ := os.LookupEnv(engine.EnvWord)
+	word, _ := env.Lookup(engine.EnvWord)
 	return complete.Filter{Matching: matching, Typed: word}
 }
 

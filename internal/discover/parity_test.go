@@ -1,17 +1,19 @@
 package discover_test
 
 import (
-	"os"
 	"os/exec"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/stubbedev/phpkit/composer"
+
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/discover"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
@@ -32,7 +34,8 @@ const (
 func TestParityWithArtisanList(t *testing.T) {
 	t.Parallel()
 
-	dir, ok := os.LookupEnv(parityAppEnv)
+	env := hostenv.New(composer.OSHost())
+	dir, ok := env.Lookup(parityAppEnv)
 	if !ok {
 		t.Skip(parityAppEnv + skipNoApp)
 	}
@@ -40,7 +43,7 @@ func TestParityWithArtisanList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := php.List(t.Context(), php.Configured{Env: php.Env{LookupEnv: os.LookupEnv, LookPath: exec.LookPath}}, p)
+	out, err := php.List(t.Context(), php.Configured{Env: php.Env{Vars: env, LookPath: exec.LookPath}}, p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,18 +51,18 @@ func TestParityWithArtisanList(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := p.Composer(os.LookupEnv)
+	c, err := p.Composer(env.Composer())
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := autoload.New(p.Dir, os.LookupEnv, &cache.Memo{})
+	a := autoload.New(p.Dir, env.Composer(), &cache.Memo{})
 	packages, err := a.Packages()
 	if err != nil {
 		t.Fatal(err)
 	}
 	lib := phpsrc.NewLibrary(a)
 	defer lib.Close()
-	result, err := discover.Discover(discover.Inputs{Project: p, Composer: c, Packages: packages, Library: lib, Walker: walk.New(&cache.Memo{}), LookupEnv: os.LookupEnv})
+	result, err := discover.Discover(discover.Inputs{Project: p, Composer: c, Packages: packages, Library: lib, Walker: walk.New(&cache.Memo{}), LookupEnv: env.Lookup})
 	if err != nil {
 		t.Fatal(err)
 	}

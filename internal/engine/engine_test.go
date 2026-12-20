@@ -20,6 +20,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/engine"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv/hostenvtest"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
@@ -228,8 +229,8 @@ func newHarnessWith(t *testing.T, listFile string, phpErr error, native engine.N
 			h.spawned = append(h.spawned, args)
 			return nil
 		},
-		Warn:      func(err error) { t.Errorf(errWarning, err) },
-		LookupEnv: noEnv,
+		Warn: func(err error) { t.Errorf(errWarning, err) },
+		Env:  hostenvtest.Isolated(t, nil),
 	})
 	return h
 }
@@ -489,5 +490,3 @@ func TestUnknownCommandOffersItsNamespace(t *testing.T) {
 	h := newHarness(t, nil, engine.NativeNever)
 	checkGolden(t, namespaceGolden, h.complete(t, requests(t)(requestNamespace)))
 }
-
-func noEnv(string) (string, bool) { return token.TextNone, false }

@@ -1,6 +1,10 @@
-# variable  set before  value before  set after  value after  changed
-TOOLS_ENABLED  true   "1"  true   "1"  false
-TOOLS_ENABLED  true   "1"  true   "0"  true
-TOOLS_ENABLED  true   ""   false  ""   true
-TOOLS_ENABLED  false  ""   true   ""   true
-TOOLS_ENABLED  false  ""   false  ""   false
+# variable  consulted by the config  set before  value before  set after  value after  changed
+TOOLS_ENABLED        true   true   "1"   true   "1"   false
+TOOLS_ENABLED        true   true   "1"   true   "0"   true
+TOOLS_ENABLED        true   true   ""    false  ""    true
+TOOLS_ENABLED        true   false  ""    true   ""    true
+TOOLS_ENABLED        true   false  ""    false  ""    false
+TOOLS_ENABLED        false  true   "1"   true   "0"   false
+XDG_RUNTIME_DIR      false  false  ""    true   run   true
+COMPOSER_VENDOR_DIR  false  true   lib   true   deps  true
+COMPOSER_VENDOR_DIR  false  true   lib   true   lib   false

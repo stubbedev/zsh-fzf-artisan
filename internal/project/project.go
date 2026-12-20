@@ -12,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/stubbedev/phpkit/composer"
-	"github.com/stubbedev/phpkit/hostfs"
 	"github.com/stubbedev/phpkit/token"
 )
 
@@ -113,8 +112,8 @@ type Composer struct {
 	psr4     map[string][]string
 }
 
-func (p Project) Composer(lookupEnv func(string) (string, bool)) (Composer, error) {
-	layout, err := composer.Locate(composer.Host{FS: hostfs.OS(), LookupEnv: lookupEnv}, p.Dir)
+func (p Project) Composer(host composer.Host) (Composer, error) {
+	layout, err := composer.Locate(host, p.Dir)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return p.withoutManifest(), nil

@@ -299,11 +299,7 @@ func (m *Memo) Encode() []byte {
 	for _, d := range m.context {
 		e.Int(d)
 	}
-	e.Int(len(m.env))
-	for _, s := range m.env {
-		e.String(s.Name)
-		e.String(s.Value)
-	}
+	e.Settings(m.env)
 	e.Int(len(kept))
 	for _, records := range kept {
 		e.Int(len(records))
@@ -359,10 +355,7 @@ func parseMemo(body string) (memoFile, error) {
 		f.stamps[i] = Stamp{ModTime: d.Int64(), Size: d.Int64(), Inode: d.Uint64()}
 	}
 	f.context = d.indices(d.Len(), n)
-	f.env = make([]Setting, d.Len())
-	for i := range f.env {
-		f.env[i] = Setting{Name: d.String(), Value: d.String()}
-	}
+	f.env = d.Settings()
 	f.tables = make([]map[string]memoRecord, d.Len())
 	for t := range f.tables {
 		records := d.Len()

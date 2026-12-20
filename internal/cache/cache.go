@@ -11,12 +11,13 @@ import (
 	"time"
 
 	"github.com/stubbedev/phpkit/token"
+
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv"
 )
 
 const (
 	envDir     = "ARTISAN_CACHE_DIR"
-	envXDG     = "XDG_CACHE_HOME"
-	envHome    = "HOME"
+	envXDG     = hostenv.XDGPrefix + "CACHE_HOME"
 	appDir     = "artisan"
 	homeSubdir = ".cache"
 
@@ -57,10 +58,10 @@ func Resolve(lookup func(string) (string, bool)) (Dir, error) {
 	if v, ok := lookup(envXDG); ok && v != token.TextNone {
 		return Dir(filepath.Join(v, appDir)), nil
 	}
-	if v, ok := lookup(envHome); ok && v != token.TextNone {
+	if v, ok := lookup(hostenv.Home); ok && v != token.TextNone {
 		return Dir(filepath.Join(v, homeSubdir, appDir)), nil
 	}
-	return token.TextNone, fmt.Errorf(errNoHome, envDir, envXDG, envHome)
+	return token.TextNone, fmt.Errorf(errNoHome, envDir, envXDG, hostenv.Home)
 }
 
 func (d Dir) Ensure() error {

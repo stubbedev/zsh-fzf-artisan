@@ -10,6 +10,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/engine"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv/hostenvtest"
 )
 
 const (
@@ -26,13 +27,13 @@ var errNoPHP = errors.New(noPHP)
 func benchEngine(b *testing.B, dir cache.Dir) *engine.Engine {
 	b.Helper()
 	return engine.New(engine.Config{
-		Cache:     dir,
-		Version:   benchVersion,
-		PHP:       &fakePHP{err: errNoPHP},
-		Now:       time.Now,
-		Spawn:     func([]string) error { return nil },
-		Warn:      func(err error) { b.Fatal(err) },
-		LookupEnv: noEnv,
+		Cache:   dir,
+		Version: benchVersion,
+		PHP:     &fakePHP{err: errNoPHP},
+		Now:     time.Now,
+		Spawn:   func([]string) error { return nil },
+		Warn:    func(err error) { b.Fatal(err) },
+		Env:     hostenvtest.Isolated(b, nil),
 	})
 }
 

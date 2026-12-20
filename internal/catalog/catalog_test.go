@@ -17,6 +17,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv/hostenvtest"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/walk"
@@ -60,7 +61,7 @@ func inputsAt(t *testing.T, path string) catalog.Inputs {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := autoload.New(dir, os.LookupEnv, &cache.Memo{})
+	a := autoload.New(dir, hostenvtest.Isolated(t, nil).Composer(), &cache.Memo{})
 	packages, err := a.Packages()
 	if err != nil {
 		t.Fatal(err)

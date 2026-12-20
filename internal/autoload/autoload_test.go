@@ -1,15 +1,20 @@
 package autoload_test
 
 import (
+	"maps"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/stubbedev/phpkit/composer"
 	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv/hostenvtest"
 )
 
 const (
@@ -19,18 +24,21 @@ const (
 	memoFile          = "autoload.memo"
 	settledAhead      = time.Minute
 
-	errPackages = "%s=%q: packages %v, want only %s"
+	keyCases  = "environment_keys.cases"
+	keyFields = 3
+
+	errPackages  = "%s=%q: packages %v, want only %s"
+	errKeyed     = "setting %s=%q: key changed = %v, want %v"
+	errKeptValue = "key keeps the value of %s in the clear: %q"
 )
 
-func noEnv(string) (string, bool) { return token.TextNone, false }
-
-func session(t *testing.T, dir, memoPath string, lookupEnv func(string) (string, bool)) []autoload.Package {
+func session(t *testing.T, dir, memoPath string, env hostenv.Env) []autoload.Package {
 	t.Helper()
-	memo, err := cache.OpenMemo(memoPath, time.Now().Add(settledAhead), cache.Context{Env: autoload.Environment(lookupEnv)})
+	memo, err := cache.OpenMemo(memoPath, time.Now().Add(settledAhead), cache.Context{Env: autoload.Environment(env)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := autoload.New(dir, lookupEnv, memo)
+	a := autoload.New(dir, env.Composer(), memo)
 	packages, err := a.Packages()
 	if err != nil {
 		t.Fatal(err)
@@ -52,11 +60,35 @@ func TestMemoFollowsComposerEnvironment(t *testing.T) {
 	}
 	for _, c := range casefile.Fixed(t, environmentCases, environmentFields) {
 		memoPath := filepath.Join(t.TempDir(), memoFile)
-		session(t, dir, memoPath, noEnv)
-		env := func(name string) (string, bool) { return c[1], name == c[0] }
-		got := session(t, dir, memoPath, env)
+		base := map[string]string{composer.HomeEnv: t.TempDir()}
+		session(t, dir, memoPath, hostenvtest.Isolated(t, base))
+		changed := maps.Clone(base)
+		if c[0] != token.TextNone {
+			changed[c[0]] = c[1]
+		}
+		got := session(t, dir, memoPath, hostenvtest.Isolated(t, changed))
 		if len(got) != 1 || got[0].Name != c[2] {
 			t.Errorf(errPackages, c[0], c[1], got, c[2])
+		}
+	}
+}
+
+func TestEnvironmentKeysWhatShapesComposer(t *testing.T) {
+	t.Parallel()
+
+	base := map[string]string{composer.HomeEnv: t.TempDir()}
+	before := autoload.Environment(hostenvtest.Isolated(t, base))
+	for _, c := range casefile.Fixed(t, keyCases, keyFields) {
+		changed := maps.Clone(base)
+		changed[c[0]] = c[1]
+		after := autoload.Environment(hostenvtest.Isolated(t, changed))
+		if got, want := !slices.Equal(before, after), casefile.Bool(t, c[2]); got != want {
+			t.Errorf(errKeyed, c[0], c[1], got, want)
+		}
+		for _, s := range after {
+			if s.Value == c[1] {
+				t.Errorf(errKeptValue, s.Name, s.Value)
+			}
 		}
 	}
 }

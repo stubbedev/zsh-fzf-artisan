@@ -9,6 +9,7 @@ import (
 
 	"github.com/stubbedev/phpkit/token"
 
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
@@ -53,12 +54,12 @@ var sourceNames = [...]string{SourceDefault: sourceDefaultName, SourceBinary: En
 func (s Source) String() string { return sourceNames[s] }
 
 type Env struct {
-	LookupEnv func(string) (string, bool)
-	LookPath  func(string) (string, error)
+	Vars     hostenv.Env
+	LookPath func(string) (string, error)
 }
 
 func (env Env) value(name string) (string, bool) {
-	v, ok := env.LookupEnv(name)
+	v, ok := env.Vars.Lookup(name)
 	return v, ok && v != token.TextNone
 }
 
@@ -106,7 +107,7 @@ func detectSail(env Env, p project.Project) (string, bool, error) {
 	if _, err := env.LookPath(docker); err != nil {
 		return token.TextNone, false, nil
 	}
-	c, err := p.Composer(env.LookupEnv)
+	c, err := p.Composer(env.Vars.Composer())
 	if err != nil {
 		return token.TextNone, false, fmt.Errorf(errSailVendor, err)
 	}

@@ -19,6 +19,8 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/discover"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/engine"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/hostenv/hostenvtest"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/snapshot"
@@ -80,16 +82,16 @@ type clock struct{ now time.Time }
 
 func (c *clock) Now() time.Time { return c.now }
 
-func staticEngine(tb testing.TB, dir cache.Dir, now func() time.Time) *engine.Engine {
+func staticEngine(tb testing.TB, dir cache.Dir, now func() time.Time, env hostenv.Env) *engine.Engine {
 	tb.Helper()
 	return engine.New(engine.Config{
-		Cache:     dir,
-		Version:   testVersion,
-		PHP:       &fakePHP{err: errNoPHP},
-		Now:       now,
-		Spawn:     func([]string) error { return nil },
-		Warn:      func(err error) { tb.Error(err) },
-		LookupEnv: noEnv,
+		Cache:   dir,
+		Version: testVersion,
+		PHP:     &fakePHP{err: errNoPHP},
+		Now:     now,
+		Spawn:   func([]string) error { return nil },
+		Warn:    func(err error) { tb.Error(err) },
+		Env:     env,
 	})
 }
 
@@ -275,6 +277,7 @@ type fixtureRun struct {
 	e     *engine.Engine
 	tabs  cache.Dir
 	tab   *engine.Engine
+	env   hostenv.Env
 }
 
 func newFixtureRun(t *testing.T) *fixtureRun {
@@ -284,10 +287,11 @@ func newFixtureRun(t *testing.T) *fixtureRun {
 		app:   copyProject(t, filepath.Join(casefile.Dir, incrementalProject), keepAll, built.Add(-time.Hour)),
 		clock: &clock{built},
 		dir:   cache.Dir(t.TempDir()),
+		env:   hostenvtest.Isolated(t, nil),
 	}
-	r.e = staticEngine(t, r.dir, r.clock.Now)
+	r.e = staticEngine(t, r.dir, r.clock.Now, r.env)
 	r.tabs = cache.Dir(t.TempDir())
-	r.tab = staticEngine(t, r.tabs, r.clock.Now)
+	r.tab = staticEngine(t, r.tabs, r.clock.Now, r.env)
 	r.refreshed(t)
 	if _, err := os.Stat(r.dir.Project(r.app, testVersion).Path(cache.SuffixWalkMemo)); err != nil {
 		t.Fatalf(errNoWalkMemo, err)
@@ -317,7 +321,7 @@ func (r *fixtureRun) refreshed(t *testing.T) snapshot.Snapshot {
 func (r *fixtureRun) full(t *testing.T) snapshot.Snapshot {
 	t.Helper()
 	dir := cache.Dir(t.TempDir())
-	return refreshed(t, staticEngine(t, dir, r.clock.Now), dir, r.app)
+	return refreshed(t, staticEngine(t, dir, r.clock.Now, r.env), dir, r.app)
 }
 
 func (r *fixtureRun) firstTab(t *testing.T) snapshot.Snapshot {
@@ -328,7 +332,7 @@ func (r *fixtureRun) firstTab(t *testing.T) snapshot.Snapshot {
 func (r *fixtureRun) fullFirstTab(t *testing.T) snapshot.Snapshot {
 	t.Helper()
 	dir := cache.Dir(t.TempDir())
-	return firstTab(t, staticEngine(t, dir, r.clock.Now), dir, r.app)
+	return firstTab(t, staticEngine(t, dir, r.clock.Now, r.env), dir, r.app)
 }
 
 func TestIncrementalRefreshMatchesFullRebuild(t *testing.T) {
@@ -372,13 +376,13 @@ func TestCommandsAreListedAgainWhenTheConsoleDirectoriesChange(t *testing.T) {
 	now := &clock{built}
 	fake := &fakePHP{list: readFixture(t, listFixture), runtime: readFixture(t, runtimeOutputFixture)}
 	e := engine.New(engine.Config{
-		Cache:     cache.Dir(t.TempDir()),
-		Version:   testVersion,
-		PHP:       fake,
-		Now:       now.Now,
-		Spawn:     func([]string) error { return nil },
-		Warn:      func(err error) { t.Error(err) },
-		LookupEnv: noEnv,
+		Cache:   cache.Dir(t.TempDir()),
+		Version: testVersion,
+		PHP:     fake,
+		Now:     now.Now,
+		Spawn:   func([]string) error { return nil },
+		Warn:    func(err error) { t.Error(err) },
+		Env:     hostenvtest.Isolated(t, nil),
 	})
 	refreshStatic(t, e, app)
 	for _, c := range casefile.Fixed(t, consoleDirCases, consoleDirFields) {
@@ -495,7 +499,7 @@ func TestTabRefreshChecksTestsOnlyForCommandsThatReadThem(t *testing.T) {
 		}
 		clock := &clock{built}
 		dir := cache.Dir(t.TempDir())
-		e := staticEngine(t, dir, clock.Now)
+		e := staticEngine(t, dir, clock.Now, hostenvtest.Isolated(t, nil))
 		before := refreshed(t, e, dir, app).Catalog
 		clock.now = clock.now.Add(time.Minute)
 		mutate(t, app, []string{opAdd, addedTestFile, addedTestSource}, clock.now.Add(-30*time.Second))

@@ -199,8 +199,8 @@ func (s *session) defsStale(now time.Time) bool {
 	case s.snap.Origin == snapshot.OriginStatic && now.Sub(time.Unix(0, s.snap.DefsAt)) > staticRetry:
 		return true
 	}
-	return freshness.EnvChanged(s.snap.Env, s.e.cfg.LookupEnv) ||
-		freshness.CommandSources(s.project, s.composerLayout(), s.walker()).Stale(s.snap.DefsAt, s.snap.ConsoleDirs)
+	return freshness.EnvChanged(s.snap.Env, s.e.cfg.Env) ||
+		freshness.CommandSources(s.project, s.composerLayout(), s.walker()).Stale(s.snap.DefsAt, s.snap.Watched)
 }
 
 func (s *session) fullDefs(now time.Time) error {

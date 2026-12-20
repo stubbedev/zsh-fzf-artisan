@@ -23,7 +23,7 @@ const (
 func roundTripSnapshot(c []string) snapshot.Snapshot {
 	return snapshot.Snapshot{
 		Origin: snapshot.OriginPHP, DefsAt: 1, ValuesAt: 2, CatalogAt: 3, RuntimeAt: 4, MigrationsAt: 5,
-		Commands: []byte(c[0]), Defs: []byte(c[1]), Catalog: []byte(c[2]), Runtime: []byte(c[3]), Migrations: []byte(c[4]), Globals: []byte(c[5]), ConsoleDirs: []byte(c[6]), Env: []byte(c[7]),
+		Commands: []byte(c[0]), Defs: []byte(c[1]), Catalog: []byte(c[2]), Runtime: []byte(c[3]), Migrations: []byte(c[4]), Globals: []byte(c[5]), Watched: []byte(c[6]), Env: []byte(c[7]),
 	}
 }
 
