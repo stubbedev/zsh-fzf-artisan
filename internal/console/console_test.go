@@ -23,6 +23,8 @@ const (
 	extendFixture     = "extend.json"
 	mapValuesCases    = "map_values.cases"
 	mapValuesFields   = 2
+	kindCases         = "kinds.cases"
+	kindFields        = 2
 
 	errDecodeList    = "DecodeList:\n%+v\nwant:\n%+v"
 	errRoundTrip     = "Decode(Encode):\n%+v\nwant:\n%+v"
@@ -38,6 +40,7 @@ const (
 	errExtendMutate  = "Extend modified its arguments: %+v, %+v"
 	errOptionsCodec  = "DecodeOptions(EncodeOptions) = %+v, want %+v"
 	errMapValues     = "MapValues(%q) = %q, want %q"
+	errParseKind     = "ParseKind(%q) = %v, %v; want a kind named %[1]q: %v"
 )
 
 type sharedCase struct {
@@ -176,6 +179,17 @@ func TestMapValuesLeavesOptionNamesAlone(t *testing.T) {
 		words, want := strings.Fields(c[0]), strings.Fields(c[1])
 		if got := console.MapValues(words, strings.ToUpper); !slices.Equal(got, want) {
 			t.Errorf(errMapValues, words, got, want)
+		}
+	}
+}
+
+func TestParseKind(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range casefile.Fixed(t, kindCases, kindFields) {
+		kind, ok := console.ParseKind(c[0])
+		if want := casefile.Bool(t, c[1]); ok != want || ok && kind.String() != c[0] {
+			t.Errorf(errParseKind, c[0], kind, ok, want)
 		}
 	}
 }

@@ -30,7 +30,7 @@ var (
 	}
 	commandDirs = []string{project.ConfigDir}
 	catalogDirs = []string{
-		project.ConfigDir, project.TestsDir, project.MigrationsDir, project.SeedersDir, project.ModelsDir, project.ProvidersDir, project.EventsDir, project.RoutesDir,
+		project.ConfigDir, project.MigrationsDir, project.SeedersDir, project.ModelsDir, project.ProvidersDir, project.EventsDir, project.RoutesDir,
 	}
 	catalogFiles = project.PhpunitConfigs
 )
@@ -169,6 +169,12 @@ func CatalogSources(p project.Project, c project.Composer, w *walk.Walker) time.
 	}
 	n.offer(modTime(p.Dir))
 	n.offer(gitHeadTime(p.Dir))
+	return n.result()
+}
+
+func TestSources(p project.Project, w *walk.Walker) time.Time {
+	n := newNewest()
+	n.tree(w, p.Path(project.TestsDir))
 	return n.result()
 }
 

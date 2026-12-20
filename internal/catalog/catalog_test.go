@@ -60,14 +60,11 @@ func build(t *testing.T) []byte {
 
 func ref(t *testing.T, fields []string) (string, console.Ref) {
 	t.Helper()
-	kinds := []console.Kind{console.KindArgument, console.KindOption}
-	i := slices.IndexFunc(kinds, func(k console.Kind) bool {
-		return k.String() == fields[1]
-	})
-	if i < 0 {
+	kind, ok := console.ParseKind(fields[1])
+	if !ok {
 		t.Fatalf(errKind, fields[1])
 	}
-	return fields[0], console.Ref{Kind: kinds[i], Name: fields[2]}
+	return fields[0], console.Ref{Kind: kind, Name: fields[2]}
 }
 
 func TestBuild(t *testing.T) {

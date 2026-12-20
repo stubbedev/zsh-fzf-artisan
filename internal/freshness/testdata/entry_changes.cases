@@ -29,8 +29,10 @@ commands  rewind  app/Console/Commands/Deep/DeepCommand.php  app/Console/Command
 commands  rename  app/Console/Commands/Deep/DeepCommand.php  app/Console/Commands/Deep/Renamed.php  true
 commands  remove  app/Console/Commands/Deep        ""                 true
 commands  create  app/Models/User.php             ""                  false
-catalog   create  tests/Feature/NewTest.php       ""                  true
-catalog   rewind  tests/Feature/ExampleTest.php   tests/Feature/ExampleTesT.php  true
+tests     create  tests/Feature/NewTest.php       ""                  true
+tests     rewind  tests/Feature/ExampleTest.php   tests/Feature/ExampleTesT.php  true
+catalog   create  tests/Feature/NewTest.php       ""                  false
+tests     create  config/cache.php                ""                  false
 catalog   create  app/Console/Commands/Deep/New.php  ""               false
 commands  rename  app/Modules/Billing             app/Modules/Payments  true
 commands  remove  app/Modules/Billing/Console     ""                  true

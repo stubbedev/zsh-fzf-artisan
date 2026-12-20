@@ -140,7 +140,7 @@ func run(args []string) int {
 	case engine.CommandRefresh:
 		return report(e.Refresh(inv.cwd))
 	case engine.CommandRefreshIfIdle:
-		return report(e.RefreshIfIdle(inv.cwd))
+		return report(e.RefreshIfIdle(inv.cwd, req))
 	case engine.CommandDescribe:
 		return report(e.Describe(inv.cwd, strings.Join(inv.words, wordSeparator), os.Stdout))
 	case engine.CommandDoctor:

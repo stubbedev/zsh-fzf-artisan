@@ -1,0 +1,5 @@
+# name  whether it names a kind (a kind's name parses back to that kind)
+argument  true
+option    true
+Option    false
+""        false

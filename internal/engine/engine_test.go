@@ -429,7 +429,7 @@ func TestRefreshIfIdleSkipsWhileAnotherRefreshRuns(t *testing.T) {
 	if err := syscall.Flock(int(held.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.engine.RefreshIfIdle(h.dir); err != nil {
+	if err := h.engine.RefreshIfIdle(h.dir, requests(t)(requestCommands)); err != nil {
 		t.Fatal(err)
 	}
 	if h.php.count() != 0 {

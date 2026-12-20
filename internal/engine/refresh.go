@@ -7,6 +7,7 @@ import (
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/freshness"
@@ -70,11 +71,13 @@ func (s *session) finishCatalog(done <-chan built) {
 	s.snap.CatalogAt = b.at.UnixNano()
 }
 
-func (e *Engine) Refresh(cwd string) error { return e.refresh(cwd, waitLock) }
+func (e *Engine) Refresh(cwd string) error { return e.refresh(cwd, waitLock, complete.Request{}) }
 
-func (e *Engine) RefreshIfIdle(cwd string) error { return e.refresh(cwd, tryLock) }
+func (e *Engine) RefreshIfIdle(cwd string, req complete.Request) error {
+	return e.refresh(cwd, tryLock, req)
+}
 
-func (e *Engine) refresh(cwd string, acquire acquire) error {
+func (e *Engine) refresh(cwd string, acquire acquire, req complete.Request) error {
 	s, err := e.session(cwd)
 	if err != nil {
 		return err
@@ -86,16 +89,16 @@ func (e *Engine) refresh(cwd string, acquire acquire) error {
 	if err != nil || !held {
 		return errors.Join(err, s.closeWarnings())
 	}
-	err = s.refreshLocked()
+	err = s.refreshLocked(req)
 	return errors.Join(err, unlock(), e.cfg.Cache.Prune(e.cfg.Now()), s.closeWarnings())
 }
 
-func (s *session) refreshLocked() error {
+func (s *session) refreshLocked(req complete.Request) error {
 	if err := s.load(); err != nil {
 		return err
 	}
 	defer func() { s.warn(s.saveListings()) }()
-	changed, err := s.refresh()
+	changed, err := s.refresh(req)
 	if err == nil && s.ws != nil {
 		err = s.abortOnAutoload()
 	}
@@ -105,10 +108,11 @@ func (s *session) refreshLocked() error {
 	return s.save()
 }
 
-func (s *session) refresh() (bool, error) {
+func (s *session) refresh(req complete.Request) (bool, error) {
 	now := s.e.cfg.Now()
-	catalogNewest := freshness.CatalogSources(s.project, s.composerLayout(), s.walker())
-	catalogStale := !s.snap.HasCatalog() || catalogNewest.UnixNano() > s.snap.CatalogAt
+	catalogStale := !s.snap.HasCatalog() ||
+		freshness.CatalogSources(s.project, s.composerLayout(), s.walker()).UnixNano() > s.snap.CatalogAt ||
+		s.readsTests(req) && freshness.TestSources(s.project, s.walker()).UnixNano() > s.snap.CatalogAt
 	var catalogDone <-chan built
 	if catalogStale {
 		done, err := s.startCatalog(now)
@@ -137,6 +141,14 @@ func (s *session) refresh() (bool, error) {
 		}
 	}
 	return defsStale || valuesStale || catalogStale || want != 0, nil
+}
+
+func (s *session) readsTests(req complete.Request) bool {
+	if len(req.Words) == 0 {
+		return true
+	}
+	cmd, found := console.Lookup(s.snap.Defs, req.Line(complete.NewApplication(s.snap.Globals)).Command)
+	return found && catalog.ReadsTests(cmd.Name)
 }
 
 func (s *session) runtimeWanted(now time.Time, defsStale, catalogStale bool) php.Want {

@@ -1,6 +1,7 @@
 package engine_test
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -44,6 +45,13 @@ const (
 	opRename = "rename"
 	opRewind = "rewind"
 
+	testScopeCases    = "test_scope.cases"
+	testScopeFields   = 2
+	testCommandFile   = "app/Console/Commands/RunTestsCommand.php"
+	testCommandSource = "RunTestsCommand.php"
+	addedTestFile     = "tests/Unit/NewTest.php"
+	addedTestSource   = "NewTest.php"
+
 	benchTestsDir   = "tests"
 	benchConsoleDir = "app/Console"
 	benchTest       = "test"
@@ -63,6 +71,7 @@ const (
 	errCorruptKept       = "the memos stayed corrupt after a refresh: %v"
 	errNoWalkMemo        = "no directory listings memoized after a refresh: %v"
 	errRelisted          = "after %v: listed the commands again = %v, want %v"
+	errTestScope         = "Tab on %s: refresh saw the added test = %v, want %v"
 )
 
 var copiedExtensions = []string{phpsrc.Extension, extJSON, extLock, extXML}
@@ -469,4 +478,33 @@ func firstPHP(dir string) string {
 		}
 	})
 	return first
+}
+
+func TestTabRefreshChecksTestsOnlyForCommandsThatReadThem(t *testing.T) {
+	t.Parallel()
+
+	request := requests(t)
+	for _, c := range casefile.Fixed(t, testScopeCases, testScopeFields) {
+		built := time.Now().Add(time.Hour).Truncate(time.Second)
+		app := copyProject(t, filepath.Join(casefile.Dir, incrementalProject), keepAll, built.Add(-time.Hour))
+		if err := add(filepath.Join(app, filepath.FromSlash(testCommandFile)), readFixture(t, filepath.Join(incrementalEdits, testCommandSource))); err != nil {
+			t.Fatal(err)
+		}
+		if err := age(app, built.Add(-time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		clock := &clock{built}
+		dir := cache.Dir(t.TempDir())
+		e := staticEngine(t, dir, clock.Now)
+		before := refreshed(t, e, dir, app).Catalog
+		clock.now = clock.now.Add(time.Minute)
+		mutate(t, app, []string{opAdd, addedTestFile, addedTestSource}, clock.now.Add(-30*time.Second))
+		if err := e.RefreshIfIdle(app, request(c[0])); err != nil && !errors.Is(err, errNoPHP) {
+			t.Fatalf(errRefreshOnlyPHP, err)
+		}
+		got := !bytes.Equal(stored(t, dir, app).Catalog, before)
+		if want := casefile.Bool(t, c[1]); got != want {
+			t.Errorf(errTestScope, c[0], got, want)
+		}
+	}
 }

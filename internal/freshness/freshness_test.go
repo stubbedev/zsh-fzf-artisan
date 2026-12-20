@@ -37,6 +37,7 @@ const (
 	probeFile          = "probe"
 	sourcesCommands    = "commands"
 	sourcesCatalog     = "catalog"
+	sourcesTests       = "tests"
 	opRemove           = "remove"
 	opRename           = "rename"
 	opCreate           = "create"
@@ -239,6 +240,12 @@ var sources = map[string]func(project.Project, project.Composer, *walk.Walker) s
 		before := freshness.CatalogSources(p, c, w)
 		return func(p project.Project, c project.Composer, w *walk.Walker) bool {
 			return freshness.CatalogSources(p, c, w).After(before)
+		}
+	},
+	sourcesTests: func(p project.Project, _ project.Composer, w *walk.Walker) staleSince {
+		before := freshness.TestSources(p, w)
+		return func(p project.Project, _ project.Composer, w *walk.Walker) bool {
+			return freshness.TestSources(p, w).After(before)
 		}
 	},
 }

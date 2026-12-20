@@ -170,6 +170,8 @@ func For(command string, ref console.Ref) (Set, bool) {
 	return 0, false
 }
 
+func ReadsTests(command string) bool { return command == console.TestCommand }
+
 var suffixNouns = map[string]bool{
 	refDisk: true, refGuard: true, refStore: true, refQueue: true, refQueues: true, refConnection: true,
 	refDatabase: true, refTable: true, refModel: true, refSeeder: true,
@@ -206,7 +208,7 @@ func forName(command string, ref console.Ref) (Set, bool) {
 	case refConfig:
 		return ConfigKeys, command == cmdConfigShow
 	case console.OptionFilter, refExcludeFilter:
-		return Tests, command == console.TestCommand
+		return Tests, ReadsTests(command)
 	case refPath, refExceptPath:
 		if command == cmdRouteList {
 			return RouteURIs, true
@@ -225,7 +227,7 @@ func forName(command string, ref console.Ref) (Set, bool) {
 	case refExcludeTestsuite:
 		return Suites, command == console.TestCommand
 	case console.OptionGroup, console.OptionExcludeGroup:
-		return Groups, command == console.TestCommand
+		return Groups, ReadsTests(command)
 	case refName:
 		switch command {
 		case cmdRouteList:

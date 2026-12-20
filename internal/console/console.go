@@ -79,6 +79,15 @@ var kindNames = [...]string{KindArgument: kindArgumentName, KindOption: kindOpti
 
 func (k Kind) String() string { return kindNames[k] }
 
+func ParseKind(name string) (Kind, bool) {
+	for k, n := range kindNames {
+		if n == name {
+			return Kind(k), true
+		}
+	}
+	return 0, false
+}
+
 type Ref struct {
 	Kind Kind
 	Name string
