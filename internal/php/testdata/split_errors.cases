@@ -1,0 +1,6 @@
+# command line            error
+"php 'unterminated"       quote
+"php \"unterminated"      quote
+"php \\"                  escape
+""                        empty
+"   "                     empty

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -21,6 +20,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/engine"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
 const (
@@ -105,10 +105,7 @@ func run(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	phpBinary := php.Default
-	if v, ok := os.LookupEnv(php.EnvBinary); ok && v != token.TextNone {
-		phpBinary = v
-	}
+	phpEnv := php.Env{LookupEnv: os.LookupEnv, LookPath: exec.LookPath}
 	native := false
 	if v, ok := os.LookupEnv(engine.EnvNative); ok {
 		for _, on := range nativeOn {
@@ -118,7 +115,7 @@ func run(args []string) int {
 	e := engine.New(engine.Config{
 		Cache:     dir,
 		Version:   artisan.Version(),
-		PHP:       php.Exec{Binary: phpBinary},
+		PHP:       php.Configured{Env: phpEnv},
 		Native:    native,
 		Now:       time.Now,
 		Spawn:     spawn,
@@ -136,7 +133,8 @@ func run(args []string) int {
 	case engine.CommandDescribe:
 		return report(e.Describe(inv.cwd, strings.Join(inv.words, wordSeparator), os.Stdout))
 	case engine.CommandDoctor:
-		e.Doctor(inv.cwd, engine.DoctorInfo{PHP: phpBinary, PHPOK: phpResolves(phpBinary), Native: native}, os.Stdout)
+		locate := func(p project.Project) (php.Resolved, error) { return php.Locate(phpEnv, p) }
+		e.Doctor(inv.cwd, engine.DoctorInfo{PHP: locate, Native: native}, os.Stdout)
 	default:
 		fmt.Fprintln(os.Stderr, usage)
 		return exitUsage
@@ -150,15 +148,6 @@ func report(err error) int {
 	}
 	fmt.Fprintln(os.Stderr, err)
 	return 1
-}
-
-func phpResolves(binary string) bool {
-	if strings.ContainsRune(binary, filepath.Separator) {
-		info, err := os.Stat(binary)
-		return err == nil && info.Mode().IsRegular()
-	}
-	_, err := exec.LookPath(binary)
-	return err == nil
 }
 
 func spawn(args []string) error {

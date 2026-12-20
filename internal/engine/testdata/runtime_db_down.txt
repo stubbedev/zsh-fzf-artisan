@@ -1,0 +1,4 @@
+["command","app:sync"]
+["command","migrations"]
+["error","migrations","SQLSTATE[HY000] [2002] Connection refused"]
+["done"]

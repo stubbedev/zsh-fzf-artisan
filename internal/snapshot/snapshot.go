@@ -44,36 +44,48 @@ const (
 )
 
 const (
-	magic     = "artisan-comp-snapshot-2"
-	sections  = 4
-	fieldsLen = 1 + 1 + 3 + sections
+	magicPrefix = "artisan-comp-snapshot-"
+	magic       = magicPrefix + "3"
+	stamps      = 5
+	sections    = 6
+	fieldsLen   = 1 + 1 + stamps + sections
 
 	headerSeparator = token.CharSpace
 	headerEnd       = token.CharNewline
 
-	errField   = "%w: %w"
-	errCorrupt = "corrupt snapshot"
+	errField    = "%w: %w"
+	errCorrupt  = "corrupt snapshot"
+	errOutdated = "%w: written by another version"
 )
 
-var ErrCorrupt = errors.New(errCorrupt)
+var (
+	ErrCorrupt  = errors.New(errCorrupt)
+	ErrOutdated = fmt.Errorf(errOutdated, ErrCorrupt)
+)
 
 type Snapshot struct {
-	Origin    Origin
-	DefsAt    int64
-	ValuesAt  int64
-	CatalogAt int64
-	Commands  []byte
-	Defs      []byte
-	Values    []byte
-	Catalog   []byte
+	Origin       Origin
+	DefsAt       int64
+	ValuesAt     int64
+	CatalogAt    int64
+	RuntimeAt    int64
+	MigrationsAt int64
+	Commands     []byte
+	Defs         []byte
+	Values       []byte
+	Catalog      []byte
+	Runtime      []byte
+	Migrations   []byte
 }
 
-func (s *Snapshot) HasDefs() bool    { return s.DefsAt != 0 }
-func (s *Snapshot) HasValues() bool  { return s.ValuesAt != 0 }
-func (s *Snapshot) HasCatalog() bool { return s.CatalogAt != 0 }
+func (s *Snapshot) HasDefs() bool       { return s.DefsAt != 0 }
+func (s *Snapshot) HasValues() bool     { return s.ValuesAt != 0 }
+func (s *Snapshot) HasCatalog() bool    { return s.CatalogAt != 0 }
+func (s *Snapshot) HasRuntime() bool    { return s.RuntimeAt != 0 }
+func (s *Snapshot) HasMigrations() bool { return s.MigrationsAt != 0 }
 
 func (s *Snapshot) Encode() []byte {
-	parts := [sections][]byte{s.Commands, s.Defs, s.Values, s.Catalog}
+	parts := [sections][]byte{s.Commands, s.Defs, s.Values, s.Catalog, s.Runtime, s.Migrations}
 	var b bytes.Buffer
 	size := len(magic) + 128
 	for _, p := range parts {
@@ -81,7 +93,7 @@ func (s *Snapshot) Encode() []byte {
 	}
 	b.Grow(size)
 	b.WriteString(magic)
-	for _, n := range []int64{int64(s.Origin), s.DefsAt, s.ValuesAt, s.CatalogAt} {
+	for _, n := range [1 + stamps]int64{int64(s.Origin), s.DefsAt, s.ValuesAt, s.CatalogAt, s.RuntimeAt, s.MigrationsAt} {
 		b.WriteByte(headerSeparator)
 		b.WriteString(strconv.FormatInt(n, 10))
 	}
@@ -102,6 +114,9 @@ func Decode(data []byte) (Snapshot, error) {
 		return Snapshot{}, ErrCorrupt
 	}
 	fields := bytes.Fields(header)
+	if len(fields) > 0 && string(fields[0]) != magic && bytes.HasPrefix(fields[0], []byte(magicPrefix)) {
+		return Snapshot{}, ErrOutdated
+	}
 	if len(fields) != fieldsLen || string(fields[0]) != magic {
 		return Snapshot{}, ErrCorrupt
 	}
@@ -118,19 +133,22 @@ func Decode(data []byte) (Snapshot, error) {
 	}
 	var parts [sections][]byte
 	for i := range parts {
-		n := nums[4+i]
+		n := nums[1+stamps+i]
 		if int64(len(body)) < n {
 			return Snapshot{}, ErrCorrupt
 		}
 		parts[i], body = body[:n:n], body[n:]
+	}
+	if len(body) != 0 {
+		return Snapshot{}, ErrCorrupt
 	}
 	origin, ok := originOf(nums[0])
 	if !ok {
 		return Snapshot{}, ErrCorrupt
 	}
 	return Snapshot{
-		Origin: origin, DefsAt: nums[1], ValuesAt: nums[2], CatalogAt: nums[3],
-		Commands: parts[0], Defs: parts[1], Values: parts[2], Catalog: parts[3],
+		Origin: origin, DefsAt: nums[1], ValuesAt: nums[2], CatalogAt: nums[3], RuntimeAt: nums[4], MigrationsAt: nums[5],
+		Commands: parts[0], Defs: parts[1], Values: parts[2], Catalog: parts[3], Runtime: parts[4], Migrations: parts[5],
 	}, nil
 }
 

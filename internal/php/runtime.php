@@ -1,0 +1,106 @@
+<?php
+
+use Illuminate\Contracts\Console\Kernel;
+use Symfony\Component\Console\Completion\CompletionInput;
+use Symfony\Component\Console\Completion\CompletionSuggestions;
+
+ini_set('display_errors', 'stderr');
+
+$artisan = realpath($argv[1]);
+$args = array_slice($argv, 2);
+$skip = [];
+foreach ($args as $arg) {
+    if (str_starts_with($arg, '--skip=')) {
+        $skip[substr($arg, 7)] = true;
+    }
+}
+
+$emit = static function (array $record): void {
+    while (ob_get_level() > 0) {
+        ob_end_clean();
+    }
+    echo json_encode($record, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), "\n";
+    ob_start();
+};
+
+ob_start();
+define('LARAVEL_START', microtime(true));
+require dirname($artisan).'/vendor/autoload.php';
+$app = require dirname($artisan).'/bootstrap/app.php';
+$kernel = $app->make(Kernel::class);
+$kernel->bootstrap();
+
+$suggest = static function ($command, array $tokens): array {
+    $input = CompletionInput::fromTokens($tokens, count($tokens) - 1);
+    $input->bind($command->getDefinition());
+    $suggestions = new CompletionSuggestions();
+    $command->complete($input, $suggestions);
+    $values = [];
+    foreach ($suggestions->getValueSuggestions() as $suggestion) {
+        $values[] = is_object($suggestion) && method_exists($suggestion, 'getValue')
+            ? [(string) $suggestion->getValue(), (string) $suggestion->getDescription()]
+            : [(string) $suggestion, ''];
+    }
+
+    return $values;
+};
+
+if (in_array('--values', $args, true) && class_exists(CompletionInput::class)) {
+    $seen = [];
+    foreach ($kernel->all() as $command) {
+        $name = $command->getName();
+        if ($name === null || isset($seen[$name]) || isset($skip[$name])) {
+            continue;
+        }
+        $seen[$name] = true;
+        $emit(['command', $name]);
+        try {
+            $command->mergeApplicationDefinition();
+            $native = $command->getNativeDefinition();
+            $placeholders = [];
+            foreach ($native->getArguments() as $argument) {
+                $values = $suggest($command, ['artisan', $name, ...$placeholders, '']);
+                if ($values) {
+                    $emit(['argument', $name, $argument->getName(), $values]);
+                }
+                $placeholders[] = '_';
+            }
+            foreach ($native->getOptions() as $option) {
+                if (! $option->acceptValue()) {
+                    continue;
+                }
+                $values = $suggest($command, ['artisan', $name, '--'.$option->getName().'=']);
+                if ($values) {
+                    $emit(['option', $name, $option->getName(), $values]);
+                }
+            }
+        } catch (Throwable $e) {
+            $emit(['error', $name, $e->getMessage()]);
+        }
+    }
+}
+
+if (in_array('--migrations', $args, true)) {
+    $emit(['command', 'migrations']);
+    try {
+        $migrator = $app->make('migrator');
+        $files = $migrator->getMigrationFiles(array_merge([$app->databasePath('migrations')], $migrator->paths()));
+        $repository = $migrator->getRepository();
+        $batches = $repository->repositoryExists() ? $repository->getMigrationBatches() : [];
+        $pending = false;
+        foreach ($files as $migration => $path) {
+            if (isset($batches[$migration])) {
+                $emit(['migration', $migration, 'ran', (int) $batches[$migration]]);
+            } elseif (! $pending && method_exists($migrator, 'shouldSkip') && $migrator->shouldSkip($path)) {
+                $emit(['migration', $migration, 'skipped', 0]);
+            } else {
+                $pending = true;
+                $emit(['migration', $migration, 'pending', 0]);
+            }
+        }
+    } catch (Throwable $e) {
+        $emit(['error', 'migrations', $e->getMessage()]);
+    }
+}
+
+$emit(['done']);

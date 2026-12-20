@@ -3,5 +3,8 @@
    "arguments":{"source":{"name":"source","is_required":true,"is_array":false,"description":"","default":null}},
    "options":{"store":{"name":"--store","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":false,"description":"","default":null}}}},
  {"name":"queue:retry","description":"Retry","usage":["queue:retry"],"definition":{
-   "arguments":{"id":{"name":"id","is_required":false,"is_array":true,"description":"","default":[]}},"options":[]}}
+   "arguments":{"id":{"name":"id","is_required":false,"is_array":true,"description":"","default":[]}},"options":[]}},
+ {"name":"migrate","description":"Run the database migrations","usage":["migrate"],"definition":{
+   "arguments":[],
+   "options":{"path":{"name":"--path","shortcut":"","accept_value":true,"is_value_required":true,"is_multiple":true,"description":"The path(s) to the migrations files","default":[]}}}}
 ]}

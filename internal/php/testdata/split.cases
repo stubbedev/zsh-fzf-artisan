@@ -1,0 +1,13 @@
+# command line                                   words it splits into
+"php"                                            php
+"docker compose exec -T app php"                 docker compose exec -T app php
+"  ./vendor/bin/sail   php  "                    ./vendor/bin/sail php
+"'/opt/my php/bin/php' -d memory_limit=-1"       "/opt/my php/bin/php" -d memory_limit=-1
+"\"/opt/my php/bin/php\" -dx=\"a\\\"b\""         "/opt/my php/bin/php" "-dx=a\"b"
+"env FOO=$HOME php"                              env FOO=$HOME php
+"php\\ 8.3 -n"                                   "php 8.3" -n
+"a'b'\"c\"d"                                     abcd
+"x '' y"                                         x "" y
+"\"\\$HOME \\x\""                                "$HOME \\x"
+"php; rm -rf /"                                  php; rm -rf /
+"$(id) `id`"                                     $(id) "`id`"

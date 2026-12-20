@@ -1,11 +1,14 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"os"
-	"slices"
+	"path"
 	"strings"
 	"time"
+
+	"github.com/stubbedev/php-parser-go/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"
@@ -13,6 +16,7 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/phpsrc"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/snapshot"
 )
 
@@ -23,6 +27,7 @@ const (
 	argCommandName  = "command_name"
 	argNamespace    = "namespace"
 	globalNamespace = "_global"
+	statusSeparator = ", "
 )
 
 type valueSource struct {
@@ -41,27 +46,64 @@ func (v *valueSource) Static(ref console.Ref) []complete.Candidate {
 		values = v.values
 	}
 	out := complete.Plain(extract.Lookup(values, v.command, ref))
-	set, ok := catalog.For(v.command, ref)
-	if !ok {
+	if set, ok := catalog.For(v.command, ref); ok {
+		out = merge(out, v.catalogValues(set))
+	}
+	return merge(out, php.LookupValues(v.s.snap.Runtime, v.command, ref))
+}
+
+func merge(out, more []complete.Candidate) []complete.Candidate {
+	if len(out) == 0 {
+		return more
+	}
+	if len(more) == 0 {
 		return out
 	}
-	known := v.catalogValues(set)
-	if len(out) == 0 {
-		return known
+	index := make(map[string]int, len(out)+len(more))
+	for i, c := range out {
+		index[c.Value] = i
 	}
-	seen := make(map[string]struct{}, len(out))
-	for _, c := range out {
-		seen[c.Value] = struct{}{}
-	}
-	for _, c := range known {
-		if _, dup := seen[c.Value]; !dup {
+	for _, c := range more {
+		i, dup := index[c.Value]
+		switch {
+		case !dup:
+			index[c.Value] = len(out)
 			out = append(out, c)
+		case out[i].Description == token.TextNone:
+			out[i].Description = c.Description
 		}
 	}
 	return out
 }
 
 func (v *valueSource) catalogValues(set catalog.Set) []complete.Candidate {
+	values := v.catalogSet(set)
+	if set == catalog.Migrations {
+		return withStatuses(values, php.MigrationStatuses(v.s.snap.Migrations))
+	}
+	return values
+}
+
+func withStatuses(migrations []complete.Candidate, statuses map[string]string) []complete.Candidate {
+	if len(statuses) == 0 {
+		return migrations
+	}
+	out := make([]complete.Candidate, len(migrations))
+	for i, c := range migrations {
+		status, ok := statuses[strings.TrimSuffix(path.Base(c.Value), phpsrc.Extension)]
+		switch {
+		case !ok:
+		case c.Description == token.TextNone:
+			c.Description = status
+		default:
+			c.Description += statusSeparator + status
+		}
+		out[i] = c
+	}
+	return out
+}
+
+func (v *valueSource) catalogSet(set catalog.Set) []complete.Candidate {
 	if v.s.snap.HasCatalog() {
 		return catalog.Values(v.s.snap.Catalog, set)
 	}
@@ -93,14 +135,10 @@ func (v *valueSource) Native(key string) []complete.Candidate {
 	if !e.cfg.Native {
 		return nil
 	}
-	path := v.s.cache.NativePath(v.command, key)
-	if t, ok := cache.ModTime(path); ok && e.cfg.Now().Sub(t) < nativeTTL {
-		if data, err := os.ReadFile(path); err == nil {
-			var cached []string
-			for record := range snapshot.Records(data) {
-				cached = append(cached, string(record))
-			}
-			return complete.Plain(cached)
+	file := v.s.cache.NativePath(v.command, key)
+	if t, ok := cache.ModTime(file); ok && e.cfg.Now().Sub(t) < nativeTTL {
+		if data, err := os.ReadFile(file); err == nil {
+			return decodeNative(data)
 		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), nativeTimeout)
@@ -110,13 +148,25 @@ func (v *valueSource) Native(key string) []complete.Candidate {
 		v.s.warn(err)
 		return nil
 	}
-	values = slices.DeleteFunc(values, func(s string) bool { return strings.HasPrefix(s, console.ShortcutPrefix) })
 	var b []byte
-	for _, value := range values {
-		b = append(b, value...)
+	for _, c := range values {
+		b = append(b, c.Value...)
+		if c.Description != token.TextNone {
+			b = append(b, snapshot.FieldSeparator)
+			b = append(b, c.Description...)
+		}
 		b = append(b, snapshot.RecordSeparator)
 	}
 	v.s.warn(e.cfg.Cache.Ensure())
-	v.s.warn(cache.WriteAtomic(path, b))
-	return complete.Plain(values)
+	v.s.warn(cache.WriteAtomic(file, b))
+	return values
+}
+
+func decodeNative(data []byte) []complete.Candidate {
+	var out []complete.Candidate
+	for record := range snapshot.Records(data) {
+		value, description, _ := bytes.Cut(record, []byte{snapshot.FieldSeparator})
+		out = append(out, complete.Candidate{Value: string(value), Description: string(description)})
+	}
+	return out
 }

@@ -9,3 +9,4 @@ list_args        3  artisan list ""
 namespace        3  artisan app ""
 make_controller  3  artisan make:controller ""
 config_show      3  artisan config:show ""
+migrate_path     3  artisan migrate --path=

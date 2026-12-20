@@ -116,11 +116,7 @@ func (s *session) reopen() error {
 	if err != nil {
 		return fmt.Errorf(errLoad, s.cache.Path(cache.SuffixSnapshot), err)
 	}
-	snap, err := snapshot.Decode(data)
-	if err != nil {
-		s.warn(fmt.Errorf(errLoad, s.cache.Path(cache.SuffixSnapshot), err))
-	}
-	s.snap = snap
+	s.snap = s.decode(data)
 	return nil
 }
 
@@ -144,13 +140,59 @@ func (s *session) refresh() (bool, error) {
 			return false, err
 		}
 	}
+	want := s.runtimeWanted(now, defsStale, catalogStale)
+	if want != 0 {
+		collected := s.startRuntime(want)
+		defer s.finishRuntime(want, collected)
+	}
 	valuesStale := defsStale || !s.snap.HasValues() || s.depsChanged()
 	if valuesStale {
 		if err := s.values(); err != nil {
 			return false, err
 		}
 	}
-	return defsStale || valuesStale || catalogStale, nil
+	return defsStale || valuesStale || catalogStale || want != 0, nil
+}
+
+func (s *session) runtimeWanted(now time.Time, defsStale, catalogStale bool) php.Want {
+	if s.snap.Origin != snapshot.OriginPHP {
+		return 0
+	}
+	var want php.Want
+	if defsStale || !s.snap.HasRuntime() || s.snap.RuntimeAt < s.snap.DefsAt {
+		want |= php.WantValues
+	}
+	if catalogStale || !s.snap.HasMigrations() || now.Sub(time.Unix(0, s.snap.MigrationsAt)) > migrationsTTL {
+		want |= php.WantMigrations
+	}
+	return want
+}
+
+type collected struct {
+	runtime php.Runtime
+	at      time.Time
+}
+
+func (s *session) startRuntime(want php.Want) <-chan collected {
+	done := make(chan collected, 1)
+	runner, p, now := s.e.cfg.PHP, s.project, s.e.cfg.Now
+	go func() {
+		start := now()
+		done <- collected{runtime: php.Collect(context.Background(), runner, p, want), at: start}
+	}()
+	return done
+}
+
+func (s *session) finishRuntime(want php.Want, done <-chan collected) {
+	c := <-done
+	if want&php.WantValues != 0 {
+		s.snap.Runtime = c.runtime.Values
+		s.snap.RuntimeAt = c.at.UnixNano()
+	}
+	if want&php.WantMigrations != 0 {
+		s.snap.Migrations = c.runtime.Migrations
+		s.snap.MigrationsAt = c.at.UnixNano()
+	}
 }
 
 func (s *session) defsStale(now time.Time) bool {

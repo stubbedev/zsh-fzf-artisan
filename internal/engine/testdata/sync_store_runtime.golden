@@ -1,0 +1,4 @@
+Artisan --store
+--store=array	value for --store
+--store=redis	Redis store
+--store=dynamodb	value for --store

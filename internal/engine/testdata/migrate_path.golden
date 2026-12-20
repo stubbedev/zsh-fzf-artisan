@@ -1,0 +1,4 @@
+MULTI	Artisan --path
+--path=database/migrations/2024_01_01_000000_create_users_table.php	ran, batch 1
+--path=database/migrations/2024_01_02_000000_create_orders_table.php	pending
+--path=database/migrations/2024_01_03_000000_create_items_table.php	value for --path

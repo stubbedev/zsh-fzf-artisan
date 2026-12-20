@@ -24,12 +24,15 @@ import (
 )
 
 const (
-	projectFixture      = "project"
-	listFixture         = "list.json"
-	listBuiltinsFixture = "list-builtins.json"
-	nativeOutputFixture = "native_output.txt"
-	requestCases        = "requests.cases"
-	fragmentCases       = "fragments.cases"
+	projectFixture       = "project"
+	listFixture          = "list.json"
+	listBuiltinsFixture  = "list-builtins.json"
+	nativeOutputFixture  = "native_output.txt"
+	runtimeOutputFixture = "runtime_output.txt"
+	dbDownFixture        = "runtime_db_down.txt"
+	outdatedSnapshot     = "artisan-comp-snapshot-2 2 1 1 1 0 0 0 0\n"
+	requestCases         = "requests.cases"
+	fragmentCases        = "fragments.cases"
 
 	staticCommandsGolden = "static_commands"
 	phpCommandsGolden    = "php_commands"
@@ -38,6 +41,10 @@ const (
 	helpArgsGolden       = "help_args"
 	listArgsGolden       = "list_args"
 	namespaceGolden      = "namespace"
+	syncStoreGolden      = "sync_store_runtime"
+	migratePathGolden    = "migrate_path"
+	refreshCallsGolden   = "refresh_calls"
+	ttlCallsGolden       = "ttl_calls"
 
 	requestCommands   = "commands"
 	requestSyncArgs   = "sync_args"
@@ -47,13 +54,18 @@ const (
 	requestHelpArgs   = "help_args"
 	requestListArgs   = "list_args"
 	requestNamespace  = "namespace"
+	requestMigrate    = "migrate_path"
 
 	fragmentStaticSyncArgs = "static_sync_args"
 	fragmentStoreValue     = "store_value"
 	fragmentSourceValue    = "source_value"
+	fragmentRuntimeSource  = "runtime_source"
+	fragmentDBDown         = "db_down_warning"
 
 	testVersion   = "test"
 	callSeparator = string(rune(token.CharSpace))
+	callsJoin     = string(rune(token.CharNewline))
+	scriptCall    = "script"
 	phpNotFound   = "php: command not found"
 
 	errWarning        = "warning: %v"
@@ -62,23 +74,27 @@ const (
 	errCatalogValues  = "catalog values missing: %q"
 	errForegroundPHP  = "foreground ran php: %v"
 	errSpawned        = "spawned %v, want one refresh"
-	errOneList        = "php calls %v, want one list"
+	errListAndRuntime = "php calls %v, want list then the runtime script"
 	errSourceValues   = "source values missing after refresh: %q"
 	errFreshReran     = "a fresh snapshot re-ran php: %v"
 	errRefreshFailure = "Refresh error = %v, want the php failure reported"
-	errNativeCalls    = "php calls %v, want list then one _complete"
+	errNativeCalls    = "php calls %v, want list, the runtime script, then one _complete"
+	errStaticRanPHP   = "php calls %v, want only the failed list"
+	errMissingOutput  = "output %q lacks %q"
+	errHasOutput      = "output %q has %q"
 	errIdleRan        = "an idle-only refresh ran while the lock was held: %v"
 )
 
 type fakePHP struct {
-	mu     sync.Mutex
-	list   []byte
-	native []byte
-	err    error
-	calls  []string
+	mu      sync.Mutex
+	list    []byte
+	native  []byte
+	runtime []byte
+	err     error
+	calls   []string
 }
 
-func (f *fakePHP) Run(_ context.Context, _ project.Project, args ...string) ([]byte, error) {
+func (f *fakePHP) Artisan(_ context.Context, _ project.Project, args ...string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, strings.Join(args, callSeparator))
@@ -91,6 +107,16 @@ func (f *fakePHP) Run(_ context.Context, _ project.Project, args ...string) ([]b
 	return f.list, nil
 }
 
+func (f *fakePHP) Script(_ context.Context, _ project.Project, _ []byte, args ...string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, strings.Join(append([]string{scriptCall}, args...), callSeparator))
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.runtime, nil
+}
+
 func (f *fakePHP) count() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -98,6 +124,7 @@ func (f *fakePHP) count() int {
 }
 
 type harness struct {
+	offset  time.Duration
 	engine  *engine.Engine
 	php     *fakePHP
 	spawned [][]string
@@ -168,14 +195,14 @@ func newHarness(t *testing.T, phpErr error, native bool) *harness {
 
 func newHarnessWith(t *testing.T, listFile string, phpErr error, native bool) *harness {
 	t.Helper()
-	fake := &fakePHP{list: readFixture(t, listFile), native: readFixture(t, nativeOutputFixture), err: phpErr}
+	fake := &fakePHP{list: readFixture(t, listFile), native: readFixture(t, nativeOutputFixture), runtime: readFixture(t, runtimeOutputFixture), err: phpErr}
 	h := &harness{php: fake, dir: fixtureProject(t), cache: cache.Dir(t.TempDir())}
 	h.engine = engine.New(engine.Config{
 		Cache:   h.cache,
 		Version: testVersion,
 		PHP:     h.php,
 		Native:  native,
-		Now:     time.Now,
+		Now:     func() time.Time { return time.Now().Add(h.offset) },
 		Spawn: func(args []string) error {
 			h.spawned = append(h.spawned, args)
 			return nil
@@ -224,8 +251,8 @@ func TestRefreshUsesPHPThenServesWithoutIt(t *testing.T) {
 	if err := h.engine.Refresh(h.dir); err != nil {
 		t.Fatal(err)
 	}
-	if h.php.count() != 1 {
-		t.Fatalf(errOneList, h.php.calls)
+	if h.php.count() != 2 {
+		t.Fatalf(errListAndRuntime, h.php.calls)
 	}
 	checkGolden(t, phpCommandsGolden, h.complete(t, request(requestCommands)))
 	if got := h.complete(t, request(requestSyncArgs)); !strings.Contains(got, fragment(t, fragmentSourceValue)) {
@@ -234,7 +261,7 @@ func TestRefreshUsesPHPThenServesWithoutIt(t *testing.T) {
 	if err := h.engine.Refresh(h.dir); err != nil {
 		t.Fatal(err)
 	}
-	if h.php.count() != 1 {
+	if h.php.count() != 2 {
 		t.Errorf(errFreshReran, h.php.calls)
 	}
 }
@@ -248,6 +275,91 @@ func TestRefreshFallsBackToStaticWhenPHPFails(t *testing.T) {
 		t.Fatalf(errRefreshFailure, err)
 	}
 	checkGolden(t, staticCommandsGolden, h.complete(t, requests(t)(requestCommands)))
+	if h.php.count() != 1 {
+		t.Errorf(errStaticRanPHP, h.php.calls)
+	}
+}
+
+func TestRefreshPrecomputesRuntimeValues(t *testing.T) {
+	t.Parallel()
+
+	request := requests(t)
+	h := newHarness(t, nil, true)
+	if err := h.engine.Refresh(h.dir); err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, refreshCallsGolden, strings.Join(h.php.calls, callsJoin))
+	calls := h.php.count()
+	if got, want := h.complete(t, request(requestSyncArgs)), fragment(t, fragmentRuntimeSource); !strings.Contains(got, want) {
+		t.Errorf(errMissingOutput, got, want)
+	}
+	checkGolden(t, syncStoreGolden, h.complete(t, request(requestSyncStore)))
+	if h.php.count() != calls {
+		t.Errorf(errForegroundPHP, h.php.calls[calls:])
+	}
+}
+
+func TestMigrationStatusesDescribeMigrations(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil, false)
+	if err := h.engine.Refresh(h.dir); err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, migratePathGolden, h.complete(t, requests(t)(requestMigrate)))
+}
+
+func TestUnreachableDatabaseIsADoctorWarning(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil, false)
+	h.php.runtime = readFixture(t, dbDownFixture)
+	if err := h.engine.Refresh(h.dir); err != nil {
+		t.Fatal(err)
+	}
+	if got, status := h.complete(t, requests(t)(requestMigrate)), fragment(t, fragmentDBDown); strings.Contains(got, status) {
+		t.Errorf(errHasOutput, got, status)
+	}
+	var report bytes.Buffer
+	h.engine.Doctor(h.dir, engine.DoctorInfo{PHP: defaultPHP}, &report)
+	if want := fragment(t, fragmentDBDown); !strings.Contains(report.String(), want) {
+		t.Errorf(errMissingOutput, report.String(), want)
+	}
+}
+
+func TestMigrationStatusesExpire(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil, false)
+	for _, offset := range []time.Duration{0, time.Minute / 2, 2 * time.Minute} {
+		h.offset = offset
+		if err := h.engine.Refresh(h.dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkGolden(t, ttlCallsGolden, strings.Join(h.php.calls, callsJoin))
+}
+
+func TestOutdatedSnapshotIsReplacedWithoutWarning(t *testing.T) {
+	t.Parallel()
+
+	h := newHarness(t, nil, false)
+	if err := h.cache.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	path := h.cache.Project(h.dir, testVersion).Path(cache.SuffixSnapshot)
+	if err := os.WriteFile(path, []byte(outdatedSnapshot), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, staticCommandsGolden, h.complete(t, requests(t)(requestCommands)))
+	if err := h.engine.Refresh(h.dir); err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, phpCommandsGolden, h.complete(t, requests(t)(requestCommands)))
+}
+
+func defaultPHP(project.Project) (php.Resolved, error) {
+	return php.Resolved{Exec: php.Exec{Binary: php.Default}}, nil
 }
 
 func TestNativeValuesAreCached(t *testing.T) {
@@ -261,7 +373,7 @@ func TestNativeValuesAreCached(t *testing.T) {
 	for range 2 {
 		checkGolden(t, retryArgsGolden, h.complete(t, request(requestRetryArgs)))
 	}
-	if h.php.count() != 2 {
+	if h.php.count() != 3 {
 		t.Errorf(errNativeCalls, h.php.calls)
 	}
 }

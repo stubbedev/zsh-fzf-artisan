@@ -1,3 +1,4 @@
 Artisan Command
 app:sync	Sync from php
 queue:retry	Retry
+migrate	Run the database migrations

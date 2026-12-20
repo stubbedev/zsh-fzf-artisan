@@ -1,0 +1,256 @@
+package php_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/stubbedev/php-parser-go/token"
+
+	"github.com/stubbedev/zsh-fzf-artisan/internal/casefile"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/golden"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
+)
+
+const (
+	splitCases       = "split.cases"
+	splitErrorCases  = "split_errors.cases"
+	joinCases        = "join.cases"
+	resolveCases     = "resolve.json"
+	collectCases     = "collect.json"
+	lookupCases      = "lookup.cases"
+	argvScript       = "argv.sh"
+	scriptGolden     = "script_argv"
+	artisanGolden    = "artisan_argv"
+	scriptInput      = "<?php echo 1;"
+	listArg          = "list"
+	valuesArg        = "--values"
+	containerRoot    = "/srv/app"
+	vendorBin        = "vendor/bin"
+	vendorMarker     = "{vendor}"
+	binDir           = "/usr/bin/"
+	scriptMode       = 0o700
+	wantValues       = "values"
+	wantMigrations   = "migrations"
+	candidateJoin    = "="
+	errorQuote       = "quote"
+	errorEscape      = "escape"
+	errorEmpty       = "empty"
+	lookupFixedWords = 4
+
+	errSplit     = "Split(%q) = %q, want %q"
+	errSplitErr  = "Split(%q) error = %v, want %v"
+	errJoin      = "Join(%q) = %q, want %q"
+	errResolve   = "%s: Resolve = %+v, %v; want words %q, artisan %q, source %q"
+	errCollect   = "%s: %s = %q, want %q"
+	errCalls     = "%s: calls = %q, want %q"
+	errLookup    = "LookupValues(%q, %s, %v) = %v, want %v"
+	errWantName  = "unknown want %q"
+	errKindName  = "unknown kind %q"
+	errErrorName = "unknown error %q"
+)
+
+var splitErrors = map[string]error{errorQuote: php.ErrUnterminatedQuote, errorEscape: php.ErrTrailingEscape, errorEmpty: php.ErrNoWords}
+
+func TestSplit(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range casefile.Read(t, splitCases) {
+		got, err := php.Split(c[0])
+		if err != nil || !slices.Equal(got, c[1:]) {
+			t.Errorf(errSplit, c[0], got, c[1:])
+		}
+	}
+	for _, c := range casefile.Fixed(t, splitErrorCases, 2) {
+		want, ok := splitErrors[c[1]]
+		if !ok {
+			t.Fatalf(errErrorName, c[1])
+		}
+		if _, err := php.Split(c[0]); !errors.Is(err, want) {
+			t.Errorf(errSplitErr, c[0], err, want)
+		}
+	}
+}
+
+func TestJoinQuotesForAShell(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range casefile.Read(t, joinCases) {
+		words, want := c[:len(c)-1], c[len(c)-1]
+		if got := php.Join(words); got != want {
+			t.Errorf(errJoin, words, got, want)
+		}
+		if back, err := php.Split(want); err != nil || !slices.Equal(back, words) {
+			t.Errorf(errSplit, want, back, words)
+		}
+	}
+}
+
+type resolveCase struct {
+	Name    string            `json:"name"`
+	Env     map[string]string `json:"env"`
+	Path    []string          `json:"path"`
+	Sail    bool              `json:"sail"`
+	Words   []string          `json:"words"`
+	Artisan string            `json:"artisan"`
+	Source  string            `json:"source"`
+}
+
+func TestResolve(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range casefile.JSON[[]resolveCase](t, resolveCases) {
+		p := project.Project{Dir: t.TempDir()}
+		vendor := p.Path(vendorBin)
+		if c.Sail {
+			if err := os.MkdirAll(vendor, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(vendor, filepath.Base(php.SailScript)), nil, scriptMode); err != nil {
+				t.Fatal(err)
+			}
+		}
+		env := php.Env{
+			LookupEnv: func(name string) (string, bool) { v, ok := c.Env[name]; return v, ok },
+			LookPath: func(name string) (string, error) {
+				if filepath.IsAbs(name) {
+					_, err := os.Stat(name)
+					return name, err
+				}
+				if slices.Contains(c.Path, name) {
+					return binDir + name, nil
+				}
+				return token.TextNone, os.ErrNotExist
+			},
+		}
+		want := make([]string, len(c.Words))
+		for i, w := range c.Words {
+			want[i] = strings.ReplaceAll(w, vendorMarker, p.Path(project.VendorDir))
+		}
+		r, err := php.Resolve(env, p)
+		wantString := php.Join(append(slices.Clone(want), c.Artisan))
+		if err != nil || !slices.Equal(r.Exec.Words(), want) || r.Exec.String() != wantString || r.Source.String() != c.Source {
+			t.Errorf(errResolve, c.Name, r, err, want, c.Artisan, c.Source)
+		}
+	}
+}
+
+func TestExecRunsInTheProjectWithTheArtisanPathOfItsRoot(t *testing.T) {
+	t.Parallel()
+
+	script, err := filepath.Abs(filepath.Join(casefile.Dir, argvScript))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := project.Project{Dir: dir}
+	local := php.Exec{Binary: script}
+	out, err := local.Artisan(t.Context(), p, listArg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, artisanGolden, strings.ReplaceAll(string(out), dir, vendorMarker))
+	container := php.Exec{Binary: script, Args: []string{wantValues}, Root: containerRoot}
+	out, err = container.Script(t.Context(), p, []byte(scriptInput), valuesArg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, scriptGolden, strings.ReplaceAll(string(out), dir, vendorMarker))
+}
+
+type run struct {
+	Out string `json:"out"`
+	Err string `json:"err"`
+}
+
+type collectCase struct {
+	Name       string     `json:"name"`
+	Want       []string   `json:"want"`
+	Runs       []run      `json:"runs"`
+	Calls      [][]string `json:"calls"`
+	Values     string     `json:"values"`
+	Migrations string     `json:"migrations"`
+}
+
+type scripted struct {
+	runs  []run
+	calls [][]string
+}
+
+func (s *scripted) Artisan(context.Context, project.Project, ...string) ([]byte, error) {
+	return nil, os.ErrInvalid
+}
+
+func (s *scripted) Script(_ context.Context, _ project.Project, _ []byte, args ...string) ([]byte, error) {
+	s.calls = append(s.calls, args)
+	r := s.runs[len(s.calls)-1]
+	if r.Err != token.TextNone {
+		return []byte(r.Out), errors.New(r.Err)
+	}
+	return []byte(r.Out), nil
+}
+
+var wants = map[string]php.Want{wantValues: php.WantValues, wantMigrations: php.WantMigrations}
+
+func TestCollect(t *testing.T) {
+	t.Parallel()
+
+	for _, c := range casefile.JSON[[]collectCase](t, collectCases) {
+		var want php.Want
+		for _, w := range c.Want {
+			bit, ok := wants[w]
+			if !ok {
+				t.Fatalf(errWantName, w)
+			}
+			want |= bit
+		}
+		runner := &scripted{runs: c.Runs}
+		rt := php.Collect(t.Context(), runner, project.Project{}, want)
+		if !reflect.DeepEqual(runner.calls, c.Calls) {
+			t.Errorf(errCalls, c.Name, runner.calls, c.Calls)
+		}
+		if string(rt.Values) != c.Values {
+			t.Errorf(errCollect, c.Name, wantValues, rt.Values, c.Values)
+		}
+		if string(rt.Migrations) != c.Migrations {
+			t.Errorf(errCollect, c.Name, wantMigrations, rt.Migrations, c.Migrations)
+		}
+	}
+}
+
+func TestLookupValues(t *testing.T) {
+	t.Parallel()
+
+	kinds := map[string]console.Kind{console.KindArgument.String(): console.KindArgument, console.KindOption.String(): console.KindOption}
+	for _, c := range casefile.Read(t, lookupCases) {
+		kind, ok := kinds[c[2]]
+		if !ok {
+			t.Fatalf(errKindName, c[2])
+		}
+		ref := console.Ref{Kind: kind, Name: c[3]}
+		var want []complete.Candidate
+		for _, pair := range c[lookupFixedWords:] {
+			value, description, _ := strings.Cut(pair, candidateJoin)
+			want = append(want, complete.Candidate{Value: value, Description: description})
+		}
+		if got := php.LookupValues([]byte(c[0]), c[1], ref); !reflect.DeepEqual(got, want) {
+			t.Errorf(errLookup, c[0], c[1], ref, got, want)
+		}
+	}
+}
+
+func checkGolden(t *testing.T, name, got string) {
+	t.Helper()
+	golden.Check(t, filepath.Join(casefile.Dir, name+golden.Extension), got)
+}

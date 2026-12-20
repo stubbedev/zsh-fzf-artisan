@@ -28,6 +28,7 @@ const (
 	refreshInterval = 3 * time.Second
 	staticRetry     = 5 * time.Minute
 	listTimeout     = 60 * time.Second
+	migrationsTTL   = time.Minute
 )
 
 type Spawner func(args []string) error

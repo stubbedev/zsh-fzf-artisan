@@ -1,0 +1,4 @@
+# section (runtime values)                                                                 command   kind     name    expected candidates, value=description
+"!\tx: y\napp:sync\targument\tsource\tgithub\tGitHub\napp:sync\targument\tsource\tgitlab\n"  app:sync  argument  source  github=GitHub gitlab=
+"app:sync\targument\tsource\tgithub\napp:syncx\targument\tsource\tno\n"                       app:sync  argument  source  github=
+"app:sync\toption\tsource\tno\n"                                                             app:sync  argument  source

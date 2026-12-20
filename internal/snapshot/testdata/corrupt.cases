@@ -1,3 +1,4 @@
 # snapshot data that Decode must reject
 "nonsense\n"
 "artisan-comp-snapshot-2 9 0 0 0 0 0 0 0\n"
+"artisan-comp-snapshot-3 2 1 1 1 1 1 1 0 0 0 0 0\nab"

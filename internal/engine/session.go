@@ -52,13 +52,17 @@ func (e *Engine) open(cwd string) (*session, error) {
 	case err != nil:
 		return nil, fmt.Errorf(errLoad, s.cache.Path(cache.SuffixSnapshot), err)
 	default:
-		snap, err := snapshot.Decode(data)
-		if err != nil {
-			s.warn(fmt.Errorf(errLoad, s.cache.Path(cache.SuffixSnapshot), err))
-		}
-		s.snap = snap
+		s.snap = s.decode(data)
 	}
 	return s, nil
+}
+
+func (s *session) decode(data []byte) snapshot.Snapshot {
+	snap, err := snapshot.Decode(data)
+	if err != nil && !errors.Is(err, snapshot.ErrOutdated) {
+		s.warn(fmt.Errorf(errLoad, s.cache.Path(cache.SuffixSnapshot), err))
+	}
+	return snap
 }
 
 func (s *session) warn(err error) {

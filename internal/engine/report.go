@@ -15,6 +15,8 @@ import (
 	"github.com/stubbedev/zsh-fzf-artisan/internal/complete"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/extract"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/php"
+	"github.com/stubbedev/zsh-fzf-artisan/internal/project"
 )
 
 const (
@@ -23,7 +25,10 @@ const (
 	EnvNative = "ARTISAN_COMP_NATIVE"
 
 	doctorVersion     = "artisan-comp %s\n"
-	doctorPHP         = "php:          %s%s\n"
+	doctorPHP         = "php:          %s (%s)%s\n"
+	doctorRuntime     = "runtime:      %s, %d values\n"
+	doctorMigrations  = "migrations:   %s, %d statuses\n"
+	doctorProblem     = "  warning: %s\n"
 	doctorNative      = "native:       %s\n"
 	doctorCacheDir    = "cache dir:    %s\n"
 	doctorNoProject   = "project:      NOT FOUND (%v)\n"
@@ -36,7 +41,7 @@ const (
 	doctorCatalogTag  = "  %s: %d\n"
 	doctorRefreshed   = "refreshed:    %s\n"
 
-	phpMissing     = "  (MISSING)"
+	phpMissing     = "  MISSING: "
 	nativeDisabled = "disabled"
 	nativeEnabled  = "enabled (" + EnvNative + ")"
 	ageMissing     = "missing"
@@ -67,18 +72,12 @@ func (e *Engine) Describe(cwd, name string, w io.Writer) error {
 }
 
 type DoctorInfo struct {
-	PHP    string
-	PHPOK  bool
+	PHP    func(project.Project) (php.Resolved, error)
 	Native bool
 }
 
 func (e *Engine) Doctor(cwd string, info DoctorInfo, w io.Writer) {
 	fmt.Fprintf(w, doctorVersion, e.cfg.Version)
-	missing := token.TextNone
-	if !info.PHPOK {
-		missing = phpMissing
-	}
-	fmt.Fprintf(w, doctorPHP, info.PHP, missing)
 	native := nativeDisabled
 	if info.Native {
 		native = nativeEnabled
@@ -96,6 +95,12 @@ func (e *Engine) Doctor(cwd string, info DoctorInfo, w io.Writer) {
 		}
 	}()
 	fmt.Fprintf(w, doctorArtisan, s.project.Artisan)
+	resolved, err := info.PHP(s.project)
+	missing := token.TextNone
+	if err != nil {
+		missing = phpMissing + err.Error()
+	}
+	fmt.Fprintf(w, doctorPHP, resolved.Exec, resolved.Source, missing)
 	fmt.Fprintf(w, doctorCacheKey, s.cache.Key)
 	now := e.cfg.Now()
 	age := func(at int64) string {
@@ -112,9 +117,19 @@ func (e *Engine) Doctor(cwd string, info DoctorInfo, w io.Writer) {
 	for _, tag := range slices.Sorted(maps.Keys(counts)) {
 		fmt.Fprintf(w, doctorCatalogTag, tag, counts[tag])
 	}
+	fmt.Fprintf(w, doctorRuntime, age(snap.RuntimeAt), php.Count(snap.Runtime))
+	problems(w, snap.Runtime)
+	fmt.Fprintf(w, doctorMigrations, age(snap.MigrationsAt), php.Count(snap.Migrations))
+	problems(w, snap.Migrations)
 	refresh := refreshNever
 	if t, ok := cache.ModTime(s.cache.Path(cache.SuffixRefresh)); ok {
 		refresh = now.Sub(t).Truncate(time.Second).String() + refreshSuffix
 	}
 	fmt.Fprintf(w, doctorRefreshed, refresh)
+}
+
+func problems(w io.Writer, section []byte) {
+	for _, p := range php.Problems(section) {
+		fmt.Fprintf(w, doctorProblem, p)
+	}
 }

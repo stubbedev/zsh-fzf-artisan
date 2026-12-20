@@ -1,0 +1,86 @@
+[
+  {
+    "name": "values and migrations in one run",
+    "want": ["values", "migrations"],
+    "runs": [
+      {"out": "[\"command\",\"app:sync\"]\n[\"argument\",\"app:sync\",\"source\",[[\"github\",\"GitHub\"],[\"gitlab\",\"\"],[\"github\",\"again\"],[\"\",\"\"],[\"multi\\nline\",\"\"]]]\n[\"option\",\"app:sync\",\"mode\",[[\"fast\",\"Quick\\nand dirty\"]]]\n[\"command\",\"migrations\"]\n[\"migration\",\"0001_create_users\",\"ran\",1]\n[\"migration\",\"0002_create_orders\",\"pending\",0]\n[\"migration\",\"0003_skip\",\"skipped\",0]\n[\"done\"]\n"}
+    ],
+    "calls": [["--values", "--migrations"]],
+    "values": "app:sync\targument\tsource\tgithub\tGitHub\napp:sync\targument\tsource\tgitlab\napp:sync\toption\tmode\tfast\n",
+    "migrations": "0001_create_users\tran, batch 1\n0002_create_orders\tpending\n0003_skip\tskipped\n"
+  },
+  {
+    "name": "a failing database keeps the values and records the problem",
+    "want": ["values", "migrations"],
+    "runs": [
+      {"out": "[\"command\",\"app:sync\"]\n[\"error\",\"app:sync\",\"boom\"]\n[\"command\",\"migrations\"]\n[\"error\",\"migrations\",\"SQLSTATE[HY000] [2002] Connection refused\"]\n[\"done\"]\n"}
+    ],
+    "calls": [["--values", "--migrations"]],
+    "values": "!\tapp:sync: boom\n",
+    "migrations": "!\tmigrations: SQLSTATE[HY000] [2002] Connection refused\n"
+  },
+  {
+    "name": "a crashing command is skipped on the next run",
+    "want": ["values", "migrations"],
+    "runs": [
+      {"out": "[\"command\",\"a:one\"]\n[\"option\",\"a:one\",\"tag\",[[\"x\",\"\"]]]\n[\"command\",\"b:crash\"]\n", "err": "exit status 255"},
+      {"out": "[\"command\",\"c:three\"]\n[\"argument\",\"c:three\",\"name\",[[\"y\",\"\"]]]\n[\"command\",\"migrations\"]\n[\"migration\",\"0001_create_users\",\"ran\",2]\n[\"done\"]\n"}
+    ],
+    "calls": [["--values", "--migrations"], ["--values", "--migrations", "--skip=a:one", "--skip=b:crash"]],
+    "values": "!\tb:crash: exit status 255\na:one\toption\ttag\tx\nc:three\targument\tname\ty\n",
+    "migrations": "0001_create_users\tran, batch 2\n"
+  },
+  {
+    "name": "a crash while reading migrations does not rerun the values",
+    "want": ["values", "migrations"],
+    "runs": [
+      {"out": "[\"command\",\"a:one\"]\n[\"command\",\"migrations\"]\n", "err": "signal: killed"}
+    ],
+    "calls": [["--values", "--migrations"]],
+    "values": "",
+    "migrations": "!\tmigrations: signal: killed\n"
+  },
+  {
+    "name": "a boot failure is a problem of every wanted section",
+    "want": ["migrations"],
+    "runs": [
+      {"out": "", "err": "exit status 255: PHP Fatal error: Class not found"}
+    ],
+    "calls": [["--migrations"]],
+    "values": "",
+    "migrations": "!\truntime script: booting the application: exit status 255: PHP Fatal error: Class not found\n"
+  },
+  {
+    "name": "output that is not the script's protocol",
+    "want": ["values"],
+    "runs": [
+      {"out": "[\"bogus\",1]\n"}
+    ],
+    "calls": [["--values"]],
+    "values": "!\truntime script: reading line \"[\\\"bogus\\\",1]\": unknown record \"bogus\"\n",
+    "migrations": ""
+  },
+  {
+    "name": "output that ends without done",
+    "want": ["values"],
+    "runs": [
+      {"out": "[\"command\",\"a:one\"]\n"},
+      {"out": "[\"done\"]\n"}
+    ],
+    "calls": [["--values"], ["--values", "--skip=a:one"]],
+    "values": "!\ta:one: output ended before the script finished\n",
+    "migrations": ""
+  },
+  {
+    "name": "gives up after three crashes",
+    "want": ["values"],
+    "runs": [
+      {"out": "[\"command\",\"a\"]\n", "err": "exit status 255"},
+      {"out": "[\"command\",\"b\"]\n", "err": "exit status 255"},
+      {"out": "[\"command\",\"c\"]\n", "err": "exit status 255"}
+    ],
+    "calls": [["--values"], ["--values", "--skip=a"], ["--values", "--skip=a", "--skip=b"]],
+    "values": "!\ta: exit status 255\n!\tb: exit status 255\n!\tc: exit status 255\n!\truntime script: gave up after 3 attempts\n",
+    "migrations": ""
+  }
+]

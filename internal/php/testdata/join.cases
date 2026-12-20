@@ -1,0 +1,4 @@
+# words                                expected display
+php artisan                            "php artisan"
+"/opt/my php/php" "it's"               "'/opt/my php/php' 'it'\\''s'"
+docker compose exec -T app php ""      "docker compose exec -T app php ''"
