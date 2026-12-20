@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stubbedev/php-parser-go/token"
+	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"

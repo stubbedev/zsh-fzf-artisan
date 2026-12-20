@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/stubbedev/php-parser-go/token"
+	"github.com/stubbedev/phpkit/token"
 
 	artisan "github.com/stubbedev/zsh-fzf-artisan"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"

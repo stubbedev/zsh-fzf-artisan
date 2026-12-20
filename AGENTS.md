@@ -7,7 +7,7 @@ else: not in expressions, function calls, `var` tables, struct literals, map
 keys or tests. Each constant is declared once, in the package that owns it, and
 every other package uses it:
 
-- php-parser-go's `token.Char*` and `token.Text*` for characters, PHP words and
+- phpkit's `token.Char*` and `token.Text*` for characters, PHP words and
   the empty string (`token.TextNone`).
 - `console` for Symfony and Laravel console names: commands, options, the
   Symfony input classes and attributes.

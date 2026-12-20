@@ -4,8 +4,8 @@ import (
 	"maps"
 	"strings"
 
-	"github.com/stubbedev/php-parser-go/ast"
-	"github.com/stubbedev/php-parser-go/token"
+	"github.com/stubbedev/phpkit/ast"
+	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/closures"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"

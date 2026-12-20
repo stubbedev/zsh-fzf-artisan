@@ -3,7 +3,7 @@ package discover
 import (
 	"fmt"
 
-	"github.com/stubbedev/php-parser-go/token"
+	"github.com/stubbedev/phpkit/token"
 
 	"github.com/stubbedev/zsh-fzf-artisan/internal/console"
 )
