@@ -131,7 +131,7 @@ func run(args []string) int {
 			return 1
 		}
 	}
-	env := hostenv.New(composer.OSHost())
+	env := hostenv.New(composer.OSHost(), os.Environ())
 	phpEnv := php.Env{Vars: env, LookPath: exec.LookPath}
 	if inv.command == commandInvocation {
 		return report(writeInvocation(phpEnv, inv.cwd, inv.words, os.Stdout))

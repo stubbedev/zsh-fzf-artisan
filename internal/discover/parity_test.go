@@ -1,6 +1,7 @@
 package discover_test
 
 import (
+	"os"
 	"os/exec"
 	"reflect"
 	"slices"
@@ -34,7 +35,7 @@ const (
 func TestParityWithArtisanList(t *testing.T) {
 	t.Parallel()
 
-	env := hostenv.New(composer.OSHost())
+	env := hostenv.New(composer.OSHost(), os.Environ())
 	dir, ok := env.Lookup(parityAppEnv)
 	if !ok {
 		t.Skip(parityAppEnv + skipNoApp)

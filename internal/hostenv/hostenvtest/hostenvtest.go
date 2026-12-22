@@ -28,7 +28,6 @@ func Isolated(tb testing.TB, vars map[string]string) hostenv.Env {
 	}
 	return hostenv.New(composer.Host{
 		FS:         hostfs.OS(),
-		Environ:    environ,
 		PasswdHome: func() (string, error) { return token.TextNone, errNoPasswd },
-	})
+	}, environ)
 }

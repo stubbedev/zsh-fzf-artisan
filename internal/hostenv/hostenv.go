@@ -22,13 +22,14 @@ type Env struct {
 	vars map[string]string
 }
 
-func New(host composer.Host) Env {
-	vars := make(map[string]string, len(host.Environ))
-	for _, kv := range host.Environ {
+func New(host composer.Host, environ []string) Env {
+	vars := make(map[string]string, len(environ))
+	for _, kv := range environ {
 		if name, value, ok := strings.Cut(kv, assign); ok {
 			vars[name] = value
 		}
 	}
+	host.Environ = composer.Environ(environ)
 	return Env{host: host, vars: vars}
 }
 
