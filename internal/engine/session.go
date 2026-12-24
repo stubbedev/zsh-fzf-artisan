@@ -8,6 +8,7 @@ import (
 	"time"
 
 	memory "github.com/stubbedev/memory-go"
+
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"
