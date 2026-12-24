@@ -20,7 +20,7 @@
         );
       };
 
-      vendorHash = "sha256-LxL4wJyHzgUtzy5Ybcz9UFCtHnLu5v9j44RJY8dwW2s=";
+      vendorHash = "sha256-5nHDfSaPyarS4Gc41ERz41Vbnka3XMHoDIgXkdwtdTg=";
 
       subPackages = ["cmd/artisan-comp"];
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	memory "github.com/stubbedev/memory-go"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/autoload"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/cache"
 	"github.com/stubbedev/zsh-fzf-artisan/internal/catalog"
@@ -59,20 +60,20 @@ func (e *Engine) session(cwd string) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &session{e: e, project: p, cache: e.cfg.Cache.Project(p.Dir, e.cfg.Version), release: noRelease}, nil
+	return &session{e: e, project: p, cache: e.cfg.Cache.Project(p.Dir, e.cfg.Version), release: func() error { return nil }}, nil
 }
 
 func (s *session) load() error {
 	path := s.cache.Path(cache.SuffixSnapshot)
-	data, release, err := mapFile(path)
+	file, err := memory.OpenConstFile(path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil
 	case err != nil:
 		return fmt.Errorf(errLoad, path, err)
 	}
-	s.release = release
-	snap, err := snapshot.Decode(data)
+	s.release = file.Close
+	snap, err := snapshot.Decode(file.Bytes())
 	if err != nil && !errors.Is(err, snapshot.ErrOutdated) {
 		s.warn(fmt.Errorf(errLoad, path, err))
 	}
