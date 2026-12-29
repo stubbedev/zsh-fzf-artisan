@@ -162,41 +162,7 @@ func (f *File) Resolved(n ast.Name) string {
 	return lexer.TrimLeadingSeparator(f.Text(n.Node()))
 }
 
-func IsRelativeClass(name string) bool {
-	return name == Self || name == Static || name == Parent
-}
-
-func Args(list ast.ArgList) []ast.Arg {
-	if list.IsNil() {
-		return nil
-	}
-	args := list.Args()
-	out := make([]ast.Arg, 0, args.Len())
-	for _, a := range args.All() {
-		out = append(out, a)
-	}
-	return out
-}
-
 func (f *File) Arg(list ast.ArgList, position int, name string) ast.Expr {
-	if list.IsNil() {
-		return ast.Expr{}
-	}
-	positional := 0
-	for _, a := range list.Args().All() {
-		if !a.Name().IsNil() {
-			if f.Text(a.Name().Node()) == name {
-				return a.Value()
-			}
-			continue
-		}
-		if a.Unpack() {
-			return ast.Expr{}
-		}
-		if positional == position {
-			return a.Value()
-		}
-		positional++
-	}
-	return ast.Expr{}
+	arg, _ := list.Find(position, name, f.Src)
+	return arg
 }

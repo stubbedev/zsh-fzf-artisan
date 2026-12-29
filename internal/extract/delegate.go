@@ -51,7 +51,7 @@ func (a *analysis) recordDelegation(class, method string, args ast.ArgList) {
 	}
 	d := delegation{class: class, method: strings.ToLower(method), depth: a.depth}
 	found := false
-	for i, arg := range phpsrc.Args(args) {
+	for i, arg := range args.Args().All() {
 		if !arg.Name().IsNil() || arg.Unpack() {
 			break
 		}
@@ -105,7 +105,7 @@ func (a *analysis) receiverClass(e ast.Expr) string {
 }
 
 func (a *analysis) concrete(name string) string {
-	if name == token.TextNone || phpsrc.IsRelativeClass(name) {
+	if name == token.TextNone || token.IsClassFetchWord(name) {
 		return token.TextNone
 	}
 	return name

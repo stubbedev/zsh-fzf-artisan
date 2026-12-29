@@ -632,7 +632,7 @@ func (e *evaluator) text(fr frame, v value) (string, bool) {
 		fetch := ast.Narrow[ast.ClassConstFetch](v.e)
 		if v.f.Identifier(fetch.Name()) == phpsrc.ClassKeyword {
 			name := v.f.Class(fetch.Class())
-			return name, !phpsrc.IsRelativeClass(name)
+			return name, !token.IsClassFetchWord(name)
 		}
 	case ast.KindMethodCall:
 		call := ast.Narrow[ast.MethodCall](v.e)
@@ -673,7 +673,7 @@ func isApplication(f *phpsrc.File, x ast.Expr) bool {
 	switch x.Kind() {
 	case ast.KindCall:
 		call := ast.Narrow[ast.Call](x)
-		return f.Function(call) == fnApp && len(phpsrc.Args(call.Args())) == 0
+		return f.Function(call) == fnApp && call.Args().Args().Len() == 0
 	case ast.KindPropertyFetch:
 		fetch := ast.Narrow[ast.PropertyFetch](x)
 		return f.IsThis(fetch.Object()) && f.Identifier(fetch.Name()) == propLaravel

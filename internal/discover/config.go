@@ -172,7 +172,7 @@ func isConfigRepository(f *phpsrc.File, x ast.Expr) bool {
 	switch x.Kind() {
 	case ast.KindCall:
 		call := ast.Narrow[ast.Call](x)
-		return f.Function(call) == nameConfig && len(phpsrc.Args(call.Args())) == 0
+		return f.Function(call) == nameConfig && call.Args().Args().Len() == 0
 	case ast.KindArrayDimFetch:
 		dim, ok := f.String(ast.Narrow[ast.ArrayDimFetch](x).Dim())
 		return ok && dim == nameConfig

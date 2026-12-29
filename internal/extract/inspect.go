@@ -310,7 +310,7 @@ func (a *analysis) ruleValues(c ctx, e ast.Expr) []string {
 		switch lower(f.Identifier(call.Name())) {
 		case methodIn:
 			var out []string
-			for _, arg := range phpsrc.Args(call.Args()) {
+			for _, arg := range call.Args().Args().All() {
 				out = append(out, a.strings(c, arg.Value())...)
 			}
 			return out

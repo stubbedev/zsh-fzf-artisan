@@ -179,7 +179,7 @@ func delegatedItems(f *phpsrc.File, c phpsrc.ClassLike, operand ast.Expr) ([][]s
 		return nil, false
 	}
 	class := f.Class(call.Class())
-	if !phpsrc.IsRelativeClass(class) && !strings.EqualFold(class, c.Name) {
+	if !token.IsClassFetchWord(class) && !strings.EqualFold(class, c.Name) {
 		return nil, false
 	}
 	return yieldedItems(f, c, f.Identifier(call.Name()))

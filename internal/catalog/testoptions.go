@@ -289,7 +289,7 @@ func (c classScope) text(e ast.Expr) (string, bool) {
 	}
 	if fetch, ok := ast.As[ast.ClassConstFetch](e); ok {
 		class := f.Class(fetch.Class())
-		if !phpsrc.IsRelativeClass(class) && !strings.EqualFold(class, c.name) {
+		if !token.IsClassFetchWord(class) && !strings.EqualFold(class, c.name) {
 			return token.TextNone, false
 		}
 		return f.String(c.constants[f.Identifier(fetch.Name())])

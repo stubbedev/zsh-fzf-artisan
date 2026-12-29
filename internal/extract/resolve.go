@@ -531,7 +531,7 @@ func (a *analysis) strings(c ctx, e ast.Expr) []string {
 			return a.keys(c, f.Arg(call.Args(), 0, paramArray))
 		case fn == fnArrayMerge:
 			var out []string
-			for _, arg := range phpsrc.Args(call.Args()) {
+			for _, arg := range call.Args().Args().All() {
 				out = append(out, a.strings(c, arg.Value())...)
 			}
 			return out
@@ -639,7 +639,7 @@ func (a *analysis) keys(c ctx, e ast.Expr) []string {
 			return a.strings(c, f.Arg(call.Args(), 0, paramArray))
 		case fn == fnArrayMerge:
 			var out []string
-			for _, arg := range phpsrc.Args(call.Args()) {
+			for _, arg := range call.Args().Args().All() {
 				out = append(out, a.keys(c, arg.Value())...)
 			}
 			return out

@@ -502,9 +502,8 @@ func (a *analysis) recordMethodParams(call ast.MethodCall) {
 	if name == token.TextNone {
 		return
 	}
-	args := phpsrc.Args(call.Args())
 	bound := a.methodParams[name]
-	for i, arg := range args {
+	for i, arg := range call.Args().Args().All() {
 		if !arg.Name().IsNil() || arg.Unpack() {
 			break
 		}

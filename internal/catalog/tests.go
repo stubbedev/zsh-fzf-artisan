@@ -247,7 +247,7 @@ func (t *testFile) pest(n ast.Node, inherited []string) bool {
 	}
 	switch t.f.Function(root) {
 	case pestIt, pestTest:
-		if len(phpsrc.Args(root.Args())) == 0 {
+		if root.Args().Args().Len() == 0 {
 			return false
 		}
 		t.declare(root)
@@ -298,7 +298,7 @@ func (t *testFile) declare(call ast.Call) {
 
 func (t *testFile) stringArgs(list ast.ArgList) []string {
 	var out []string
-	for _, a := range phpsrc.Args(list) {
+	for _, a := range list.Args().All() {
 		if s, ok := t.f.String(a.Value()); ok && s != token.TextNone {
 			out = append(out, s)
 		}
