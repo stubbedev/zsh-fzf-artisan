@@ -32,9 +32,9 @@ const (
 
 	envComposerPrefix = project.EnvManifest + string(rune(token.CharUnderscore))
 
-	errLoad      = "loading composer autoload for %s: %w"
-	errInstalled = "reading %s: %w"
-	errPackages  = "decoding the memoized packages of %s: %w"
+	errLoad     = "loading composer autoload for %s: %w"
+	errExtra    = "reading the extra section of %s in %s: %w"
+	errPackages = "decoding the memoized packages of %s: %w"
 )
 
 const (
@@ -210,18 +210,10 @@ type Package struct {
 	Providers []string
 }
 
-type installedFile struct {
-	Packages []installedPackage `json:"packages"`
-}
-
-type installedPackage struct {
-	Name        string `json:"name"`
-	InstallPath string `json:"install-path"`
-	Extra       struct {
-		Laravel struct {
-			Providers []string `json:"providers"`
-		} `json:"laravel"`
-	} `json:"extra"`
+type packageExtra struct {
+	Laravel struct {
+		Providers []string `json:"providers"`
+	} `json:"laravel"`
 }
 
 func (a *Autoload) Packages() ([]Package, error) {
@@ -242,7 +234,7 @@ func (a *Autoload) Packages() ([]Package, error) {
 		}
 		stale = fmt.Errorf(errPackages, path, err)
 	}
-	packages, err := readPackages(vendor, path)
+	packages, err := a.readPackages(vendor)
 	if err != nil {
 		return nil, errors.Join(stale, err)
 	}
@@ -250,30 +242,23 @@ func (a *Autoload) Packages() ([]Package, error) {
 	return packages, stale
 }
 
-func readPackages(vendor, path string) ([]Package, error) {
-	data, err := os.ReadFile(path)
+func (a *Autoload) readPackages(vendor string) ([]Package, error) {
+	installed, err := composer.Installed(a.host.FS, vendor)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf(errInstalled, path, err)
+		return nil, err
 	}
-	var file installedFile
-	if err := json.Unmarshal(data, &file); err != nil {
-		var legacy []installedPackage
-		if json.Unmarshal(data, &legacy) != nil {
-			return nil, fmt.Errorf(errInstalled, path, err)
+	out := make([]Package, len(installed))
+	for i, p := range installed {
+		var extra packageExtra
+		if len(p.Extra) > 0 {
+			if err := json.Unmarshal(p.Extra, &extra); err != nil {
+				return nil, fmt.Errorf(errExtra, p.Name, InstalledPath(vendor), err)
+			}
 		}
-		file.Packages = legacy
-	}
-	base := filepath.Join(vendor, composerDir)
-	out := make([]Package, 0, len(file.Packages))
-	for _, p := range file.Packages {
-		dir := filepath.Join(vendor, filepath.FromSlash(p.Name))
-		if p.InstallPath != token.TextNone {
-			dir = filepath.Clean(filepath.Join(base, filepath.FromSlash(p.InstallPath)))
-		}
-		out = append(out, Package{Name: p.Name, Dir: dir, Providers: p.Extra.Laravel.Providers})
+		out[i] = Package{Name: p.Name, Dir: p.Dir, Providers: extra.Laravel.Providers}
 	}
 	return out, nil
 }
