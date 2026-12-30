@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/stubbedev/memory-go v0.10.0
-	github.com/stubbedev/phpkit v0.0.0-20261229174739-c23588bf5d7e
+	github.com/stubbedev/phpkit v0.0.0-20261230072934-ac831a789477
 )
 
 require golang.org/x/sys v0.51.0 // indirect
