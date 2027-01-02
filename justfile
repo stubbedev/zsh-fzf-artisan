@@ -49,6 +49,10 @@ nix:
     nix build --print-build-logs --rebuild .#default.goModules
     nix build --print-build-logs .#default
 
+[doc("Recompute vendorHash in nix/package.nix after a change to go.mod or go.sum")]
+vendor-hash:
+    nix run github:stubbedev/dependabot-fixes/6c16bdc2e23b3b52f076d188d6acb206888cb4f9#vendor-hash -- nix/package.nix .#default.goModules
+
 [doc("Check the shell shims: the zsh and fish completion tests and syntax of the sh script")]
 test-shims: test-zsh test-fish
     sh -n update-binary.sh
